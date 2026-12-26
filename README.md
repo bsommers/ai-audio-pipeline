@@ -82,8 +82,7 @@ and crossfades. You can run the offline stem example below with just uv.
 See [macOS setup](docs/running.md#macos-setup) for desktop MCP clients and test requirements.
 
 ```bash
-uv venv --python 3.13 .venv
-uv pip install --python .venv/bin/python -e ".[dev]"
+uv sync --locked --extra dev --python 3.13
 
 # Deterministic offline stem workflow + Godot wiring (--fake)
 .venv/bin/ai-audio --fake --json export-stems \
@@ -107,9 +106,9 @@ Global options `--json` and `--fake` work before or after any subcommand.
 
 | CLI Command | MCP Tool | Purpose | Live Status |
 |---|---|---|---|
-| `ai-audio generate-music` | `generate_music` | Generate `bgm`/`stinger` WAV (`lyria-3.5`) or `loop` MP3 (`lyria-3-clip-preview`) + `.import` | Active (`v1alpha`) |
-| `ai-audio stream-realtime` | `stream_realtime_music` | Stream single 48 kHz stereo stem WAV + `.import` | Disabled (`--fake` only) |
-| `ai-audio export-stems` | `export_stem_set` | Export aligned stem set, verify sync, and wire Godot 4 | Disabled (`--fake` only) |
+| `ai-audio generate-music` | `generate_music` | Generate a WAV or MP3 and a Godot `.import` sidecar | Lyria 3.x (`v1alpha`) or Lyria 4 (`v1beta`) |
+| `ai-audio stream-realtime` | `stream_realtime_music` | Generate one 48 kHz stereo stem WAV + `.import` | Lyria 4 (`v1beta`) or offline `--fake` |
+| `ai-audio export-stems` | `export_stem_set` | Export aligned stem set, verify sync, and wire Godot 4 | Lyria 4 (`v1beta`) or offline `--fake` |
 | `ai-audio verify-sync` | `verify_stem_sync` | Verify sample rate, 16-bit stereo PCM, and exact frame count | Local |
 | `ai-audio crossfade-loop` | `crossfade_loop` | Crossfade WAV loop boundaries via FFmpeg | Local (`ffmpeg`) |
 | `ai-audio godot import-config` | `configure_godot_import` | Write/update Godot `.import` sidecar preserving `uid://` | Local |
@@ -165,3 +164,25 @@ Start at the [Documentation Hub](docs/README.md):
 - **System:** [Purpose & Scope](docs/purpose.md) · [Architecture](docs/architecture.md) · [Godot 4 Integration](docs/godot-integration.md)
 - **Developer:** [Developer Guide](docs/developer.md)
 - **Diagrams:** [Architecture & Flow Diagrams](docs/diagrams/README.md)
+
+<!-- game-factory-handbook:start -->
+## Game toolchain
+
+Use the [handbook bootstrap](https://github.com/bilGameForge/game-factory-handbook/tree/docs/game-bootstrap/bootstrap) to find related tools.
+With Node 20+ and the handbook’s `docs/game-bootstrap` branch, run this from the parent of both checkouts.
+
+`node game-factory-handbook/scripts/bootstrap.mjs status --repo ai-audio-pipeline`.
+Run the commands below inside `ai-audio-pipeline`. Preserve local project instructions.
+
+### Test music integration with Godot 4
+
+Use Python 3.11+ and follow this checkout's installation instructions. Inspect the offline stem workflow before choosing a project to modify.
+
+```sh
+.venv/bin/ai-audio --fake export-stems --help
+```
+
+Read [the Godot guide](docs/godot-integration.md) before wiring a project created by `game-factory`. Use `verify-sync` to check stem alignment and `crossfade-loop` with FFmpeg to smooth WAV loops. Plan separate sound effects in `audio-build-subsys`.
+
+Agents should use a scratch project for fake exports. They can write audio, imports and project configuration even with `--fake`. Review changes before integrating them. Obtain budget approval before enabling a live provider.
+<!-- game-factory-handbook:end -->

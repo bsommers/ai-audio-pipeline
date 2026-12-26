@@ -17,8 +17,7 @@ Check the [skill catalog](https://github.com/bilGameForge/game-skills/blob/HEAD/
 Install uv and FFmpeg. From the repository root run:
 
 ```bash
-uv venv --python 3.13 .venv
-uv pip install --python .venv/bin/python -e ".[dev]"
+uv sync --locked --extra dev --python 3.13
 scripts/verify.sh --quick
 ```
 
@@ -46,3 +45,25 @@ scripts/verify.sh
 ## Keep the Game Factory Handbook current
 
 This repo is part of the Game Factory ecosystem, documented in the [Game Factory Handbook](https://github.com/bilGameForge/game-factory-handbook). When you change this repo's **purpose, CLI or entry points, status (for example released, published, renamed, made private), or its integration with other ecosystem repos**, update this repo's page in the handbook (`handbook/02-repos/<repo-id>.md`) and its entry in `catalog/repos.json`, in the same working session, and note it in your checkpoint. If you cannot edit the handbook from here, write the needed change in your checkpoint or hand-off under "Handbook update needed" so the orchestrator applies it. New repos: add a catalog entry, a page, and the README backlink (see the handbook's `docs/BACKLINK.md`). Never put secrets, build-host names or home-directory paths in handbook pages.
+
+<!-- game-factory-handbook:start -->
+## Game toolchain
+
+Use the [handbook bootstrap](https://github.com/bilGameForge/game-factory-handbook/tree/docs/game-bootstrap/bootstrap) to find related tools.
+With Node 20+ and the handbook’s `docs/game-bootstrap` branch, run this from the parent of both checkouts.
+
+`node game-factory-handbook/scripts/bootstrap.mjs status --repo ai-audio-pipeline`.
+Run the commands below inside `ai-audio-pipeline`. Preserve local project instructions.
+
+### Test music integration with Godot 4
+
+Use Python 3.11+ and follow this checkout's installation instructions. Inspect the offline stem workflow before choosing a project to modify.
+
+```sh
+.venv/bin/ai-audio --fake export-stems --help
+```
+
+Read [the Godot guide](docs/godot-integration.md) before wiring a project created by `game-factory`. Use `verify-sync` to check stem alignment and `crossfade-loop` with FFmpeg to smooth WAV loops. Plan separate sound effects in `audio-build-subsys`.
+
+Agents should use a scratch project for fake exports. They can write audio, imports and project configuration even with `--fake`. Review changes before integrating them. Obtain budget approval before enabling a live provider.
+<!-- game-factory-handbook:end -->
