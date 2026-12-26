@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   deploy:
+    # A transferred repo or fork may have Pages disabled. Keep manual runs available.
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.has_pages
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

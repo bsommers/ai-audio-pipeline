@@ -20,20 +20,21 @@ Check the [skill catalog](https://github.com/bilGameForge/game-skills/blob/HEAD/
 [![Godot 4](https://img.shields.io/badge/Godot-4.x-478CBF?logo=godotengine&logoColor=white)](docs/godot-integration.md)
 [![MCP](https://img.shields.io/badge/MCP-google--lyria-111827)](docs/running.md#mcp-stdio-server)
 [![Offline Gate](https://img.shields.io/badge/offline%20gate-8%20tiers%20%2F%20--fake-16A34A)](scripts/verify.sh)
-[![Docs Site](https://img.shields.io/badge/docs-GitHub%20Pages-00E5FF)](https://bilgameforge.github.io/ai-audio-pipeline/)
+[![Docs](https://img.shields.io/badge/docs-guide-00E5FF)](docs/README.md)
 
-**Docs Site:** <https://bilgameforge.github.io/ai-audio-pipeline/> ([`docs/index.html`](docs/index.html)) — interactive command explorer, architecture diagrams, and full-fidelity Markdown viewer.
+[Preview the documentation locally](docs/README.md) — interactive command explorer, architecture diagrams, and full-fidelity Markdown viewer.
 
 Automated game audio generation, frame-locked stem verification, FFmpeg loop-boundary crossfading, and non-destructive Godot 4 project wiring powered by Google Lyria (`lyria-4`, `lyria-3.5`, `lyria-3-clip-preview`) and exposed uniformly via Python, CLI (`ai-audio`), and the `google-lyria` MCP stdio server (`lyria-mcp`).
 
-> [!NOTE]
-> **Realtime Backend Upgraded (`lyria-4` on `v1beta`):**
-> Google retired `models/lyria-realtime-exp` (`BidiGenerateMusic` / `aio.live.music.connect`) on 2026-12-15. [`GoogleGenAILyriaBackend.stream_realtime_pcm`](src/ai_audio_pipeline/backends/google_genai.py) and `export-stems` now use **`lyria-4`** via the `v1beta` Interactions API (`client.aio.interactions.create`), decoding/resampling outputs to 48 kHz 16-bit stereo PCM (with `models/lyria-realtime-exp` accepted as a legacy alias). Offline `--fake` / `AI_AUDIO_BACKEND=fake` workflows remain fully operational across all 9 commands.
+> [!IMPORTANT]
+> **Generation defaults to live Google requests and may incur charges.** Use `--fake` or `AI_AUDIO_BACKEND=fake` for offline development. Fake exports still write audio and Godot project files, so try them in a scratch project first.
+>
+> [`stream-realtime` and `export-stems`](src/ai_audio_pipeline/backends/google_genai.py) use the Lyria 4 Interactions API (`v1beta`). Each request returns a complete stem, which the pipeline converts to 48 kHz 16-bit stereo PCM.
 
 ## Features
 
 - **Single Core Dispatcher:** All 9 capabilities live once in [`dispatch`](src/ai_audio_pipeline/core/dispatcher.py) and share typed Pydantic contracts across Python, CLI (`ai-audio`), and MCP (`lyria-mcp`).
-- **Batch Music & Stem Generation:** `generate-music` supports `lyria-4` (`v1beta`, `wav`/`mp3`, 48 kHz), `lyria-3.5` (`v1alpha`, `.wav` for `bgm`/`stinger`, auto-decoding MP3 responses to 44.1 kHz PCM WAV via FFmpeg), and `lyria-3-clip-preview` (`v1alpha`, `.mp3` for `loop` <= 30s), with optional mood-image conditioning (`--image-path`, up to 10 images).
+- **Batch Music & Stem Generation:** `generate-music` supports `lyria-4` (`v1beta`, 48 kHz stereo WAV or MP3 passthrough when the provider returns MP3), `lyria-3.5` (`v1alpha`, `.wav` for `bgm`/`stinger`, auto-decoding MP3 responses to 44.1 kHz PCM WAV via FFmpeg), and `lyria-3-clip-preview` (`v1alpha`, `.mp3` for `loop` <= 30s), with optional mood-image conditioning (`--image-path`, up to 10 images).
 - **FFmpeg Loop Crossfading:** Equal-power quarter-sine (`qsin`) `acrossfade` loop-point smoothing (`crossfade-loop` or `--crossfade-ms`) executed via `subprocess.run(..., shell=False, stdin=DEVNULL)` with `-nostdin`, `-protocol_whitelist file`, and explicit input demuxers.
 - **Frame-Locked Stem Alignment:** `verify-sync` enforces stereo 16-bit PCM, exact sample rate (default `48000` Hz), and zero-frame drift across stem layers (`drums`, `bass`, `melody`, `ambient`).
 - **Non-Destructive Godot 4 Wiring:** Generates and updates `.import` sidecars (preserving `uid://` and unknown keys), `default_bus_layout.tres` (`Music` bus), `autoload/audio_manager.gd` (`AudioStreamSynchronized`), optional `project.godot` autoload entry, and agent rules (`AGENTS.md` / `CLAUDE.md` / `.cursorrules`).
@@ -77,8 +78,8 @@ flowchart LR
 
 ## Quickstart
 
-On macOS with Homebrew, run `brew install uv ffmpeg` first. FFmpeg handles MP3 decoding
-and crossfades. You can run the offline stem example below with just uv.
+On macOS with Homebrew, run `brew install uv ffmpeg` first. FFmpeg handles MP3 decoding,
+resampling, and crossfades. You can run the offline stem example below with just uv.
 See [macOS setup](docs/running.md#macos-setup) for desktop MCP clients and test requirements.
 
 ```bash
@@ -92,9 +93,13 @@ uv pip install --python .venv/bin/python -e ".[dev]"
   --style-prompt "125 BPM dark synthwave" \
   --bpm 125 \
   --duration-seconds 30
+```
 
-# Live batch generation via lyria-3.5 (requires GEMINI_API_KEY / GOOGLE_API_KEY
-# or ~/.config/audio-build/credentials.toml)
+### Optional live generation
+
+This example uses `lyria-3.5` and can incur charges. Configure [Google credentials](docs/running.md#api-key-resolution-order) and install FFmpeg first.
+
+```bash
 .venv/bin/ai-audio generate-music \
   --project-root /path/to/godot_project \
   --prompt "melancholic orchestral piano boss theme" \

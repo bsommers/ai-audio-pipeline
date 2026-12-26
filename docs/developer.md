@@ -4,11 +4,10 @@ Architecture, contracts, extension recipes, verification gates, and SDK gotchas 
 
 ## 1. Development Setup
 
-Requires Python `>=3.11` (developed on 3.13) and `ffmpeg` on `PATH` for MP3-to-WAV decoding and loop crossfading.
+Requires Python `>=3.11` (developed on 3.13) and [FFmpeg](running.md#macos-setup) for MP3 decoding, resampling and loop crossfading.
 
 ```bash
-uv venv --python 3.11 .venv
-uv pip install --python .venv/bin/python -e ".[dev]"
+uv sync --locked --extra dev --python 3.13
 ```
 
 Core tooling configured in [pyproject.toml](../pyproject.toml):
@@ -69,7 +68,7 @@ Leaf Contracts    models.py  |  errors.py  |  paths.py
 
 | Enum | Values |
 |---|---|
-| `MusicModel` | `LYRIA_3_5 = "lyria-3.5"`, `LYRIA_3_CLIP = "lyria-3-clip-preview"`, `LYRIA_REALTIME = "models/lyria-realtime-exp"` |
+| `MusicModel` | `LYRIA_4 = "lyria-4"`, `LYRIA_3_5 = "lyria-3.5"`, `LYRIA_3_CLIP = "lyria-3-clip-preview"`, `LYRIA_REALTIME = "models/lyria-realtime-exp"` |
 | `AudioFormat` | `WAV = "wav"`, `MP3 = "mp3"` |
 | `StemLayer` | `DRUMS = "drums"`, `BASS = "bass"`, `MELODY = "melody"`, `AMBIENT = "ambient"` |
 | `LoopKind` | `BGM = "bgm"`, `LOOP = "loop"`, `STEM = "stem"`, `STINGER = "stinger"` |
@@ -92,6 +91,7 @@ Every `CommandName` is parity-tested across Python `dispatch()`, CLI `ai-audio`,
 | `EXPORT_AGENT_RULES` | `ExportAgentRulesRequest` | `ExportAgentRulesResult` | `godot export-rules` | `export_agent_rules` |
 
 Routing constraints enforced by [`validate_music_routing`](../src/ai_audio_pipeline/core/pipeline.py#L118-L157):
+- `lyria-4` accepts `bgm`, `loop` and `stinger` up to 300 seconds. WAV output uses 48 kHz, 16-bit stereo PCM. MP3 output requires an MP3 response from the provider.
 - `lyria-3.5`: requires `audio_format="wav"` and `kind` in `("bgm", "stinger")`.
 - `lyria-3-clip-preview`: requires `audio_format="mp3"`, `kind="loop"`, and `duration_seconds <= 30.0`.
 - `crossfade_ms > 0`: only valid for `audio_format="wav"`, `10 <= crossfade_ms <= 5000`, and `<= 25%` of `duration_seconds`.
