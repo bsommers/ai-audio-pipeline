@@ -81,6 +81,8 @@ run_stage() {
 }
 
 xml_escape() {
+  # Bash 5.2+ otherwise substitutes the match for & in XML entity names.
+  shopt -u patsub_replacement 2>/dev/null || true
   local s="$1"
   s="${s//&/&amp;}"
   s="${s//</&lt;}"

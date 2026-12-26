@@ -67,3 +67,17 @@ def test_python_module_fallback(runner: Path, tmp_path: Path) -> None:
         timeout=20,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("bash", sorted({"/bin/bash", shutil.which("bash") or "/bin/bash"}))
+def test_junit_escapes_stage_names(runner: Path, bash: str) -> None:
+    root = runner.parents[1]
+    tools = root / ".venv/bin"
+    tools.mkdir(parents=True)
+    pytest_bin = tools / "pytest"
+    pytest_bin.write_text("#!/bin/bash\nexit 0\n")
+    pytest_bin.chmod(0o755)
+    (root / 'tests/unit/test_a&b<c>d"e.py').touch()
+    subprocess.run([bash, str(runner), "--tier", "unit"], check=True, timeout=10)
+    report = (root / "target/verify/junit.xml").read_text()
+    assert 'name="unit:test_a&amp;b&lt;c&gt;d&quot;e"' in report

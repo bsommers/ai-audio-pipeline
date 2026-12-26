@@ -10,6 +10,7 @@ from pathlib import Path
 from ai_audio_pipeline.audio_fx import (
     SubprocessFFmpegRunner,
     crossfade_wav_loop,
+    decode_audio_to_pcm_bytes,
     decode_mp3_to_wav_bytes,
     is_mp3_bytes,
     validate_crossfade_ms,
@@ -289,7 +290,21 @@ async def generate_music(req: GenerateMusicRequest, ctx: PipelineContext) -> Gen
     )
 
     if req.audio_format == AudioFormat.WAV.value:
-        if is_mp3_bytes(raw_bytes):
+        if req.model == MusicModel.LYRIA_4.value:
+            pcm = decode_audio_to_pcm_bytes(
+                raw_bytes,
+                sample_rate=_REALTIME_SAMPLE_RATE,
+                channels=_REALTIME_CHANNELS,
+                runner=ctx.ffmpeg_runner,
+                timeout_seconds=ctx.timeout_seconds,
+            )
+            raw_bytes = pcm_to_wav_bytes(
+                pcm,
+                sample_rate=_REALTIME_SAMPLE_RATE,
+                channels=_REALTIME_CHANNELS,
+                sample_width=_REALTIME_SAMPLE_WIDTH,
+            )
+        elif is_mp3_bytes(raw_bytes):
             raw_bytes = decode_mp3_to_wav_bytes(
                 raw_bytes,
                 runner=ctx.ffmpeg_runner,

@@ -57,7 +57,7 @@ Setting `--kind stinger` with `lyria-3.5` routes output to `assets/audio/sfx/sti
 
 ## Recipe 4: Crossfade an Existing WAV Loop
 
-Smooth loop boundaries on an existing WAV inside `--project-root` using FFmpeg triangular `acrossfade`. Both `--input-path` and `--output-path` must stay within `--project-root`, input duration must exceed `2 * crossfade_ms`, and `crossfade_ms` must be `10..5000` and `<= 25%` of target duration.
+Smooth loop boundaries on an existing WAV inside `--project-root` using FFmpeg `acrossfade` with quarter-sine (`qsin`) curves. Both `--input-path` and `--output-path` must stay within `--project-root`, input duration must exceed `2 * crossfade_ms`, and `crossfade_ms` must be `10..5000` and `<= 25%` of target duration.
 
 ```bash
 .venv/bin/ai-audio --json crossfade-loop \

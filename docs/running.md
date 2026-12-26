@@ -8,7 +8,7 @@ Complete operational reference for installing, authenticating, invoking, and aut
 |---|---|---|
 | Python | `>=3.11` | Verified on Python 3.13 via `uv` |
 | `uv` | Current CLI | Virtualenv & editable dependency install |
-| `ffmpeg` | On `PATH` or in a standard macOS Homebrew location | Required for `lyria-3.5` MP3-to-WAV decode (`decode_mp3_to_wav_bytes`) and `crossfade-loop` / `--crossfade-ms` |
+| `ffmpeg` | On `PATH` or in a standard macOS Homebrew location | Required for MP3 decoding, resampling, and nonzero crossfades |
 | Google GenAI API Key | Optional (live mode only) | Not required when running with `--fake` or `AI_AUDIO_BACKEND=fake` |
 
 ## macOS setup
@@ -27,8 +27,7 @@ to see skips and install FFmpeg for full coverage.
 ## Installation
 
 ```bash
-uv venv --python 3.13 .venv
-uv pip install --python .venv/bin/python -e ".[dev]"
+uv sync --locked --extra dev --python 3.13
 ```
 
 Editable installation registers two console scripts in `.venv/bin/`:
@@ -38,6 +37,8 @@ Editable installation registers two console scripts in `.venv/bin/`:
 ## Credentials & Environment Variables
 
 ### Backend Selection
+
+Generation defaults to live Google requests when `AI_AUDIO_BACKEND` is unset or set to `live`. These requests can incur charges. A live `export-stems` run makes one music request per layer, plus a mood extraction request if you supply images. Fake exports still write local files and can update Godot configuration.
 
 - `AI_AUDIO_BACKEND=fake` — forces deterministic offline backends (`FakeLyriaBackend`, `FakeMoodExtractor`, `NullLiveAudioPlayer`, `SubprocessFFmpegRunner`) when `default_context()` is called without an explicit `--fake` flag.
 - CLI `--fake` and MCP `--fake` override `AI_AUDIO_BACKEND` and always select fake backends.
@@ -69,10 +70,9 @@ gemini_api_key = "AIza..."
 
 ## Stem & Batch Backend Status
 
-> [!NOTE]
-> Google retired `models/lyria-realtime-exp` (`BidiGenerateMusic` / `client.aio.live.music.connect`) on **2026-12-15**. [`GoogleGenAILyriaBackend.stream_realtime_pcm`](../src/ai_audio_pipeline/backends/google_genai.py) and `export-stems` now route to **`lyria-4`** via the `v1beta` Interactions API (`client.aio.interactions.create`), decoding/resampling outputs to 48 kHz 16-bit stereo PCM (with `models/lyria-realtime-exp` kept as a legacy alias). Use `--fake` or `AI_AUDIO_BACKEND=fake` for offline stem workflows and tests.
+[`GoogleGenAILyriaBackend.stream_realtime_pcm`](../src/ai_audio_pipeline/backends/google_genai.py) uses the Lyria 4 Interactions API (`v1beta`) for `stream-realtime` and `export-stems`. The backend accepts `models/lyria-realtime-exp` as a legacy alias. It receives a complete audio response and converts it to 48 kHz 16-bit stereo PCM. FFmpeg handles MP3 decoding and resampling when needed.
 
-Batch generation via `generate-music` supports `lyria-4` (`v1beta` Interactions API, `wav`/`mp3`, 48 kHz; images converted via `MoodExtractor`) plus `lyria-3.5` and `lyria-3-clip-preview` (`v1alpha` `generate_content`). Because `lyria-3.5` returns `audio/mpeg` (`ID3...`), `generate_music` automatically decodes MP3 bytes to 44.1 kHz 16-bit stereo PCM WAV via FFmpeg when `audio_format="wav"`.
+For `generate-music`, Lyria 4 uses the same Interactions API and converts image inputs to a mood description. Lyria 4 WAV output is 48 kHz 16-bit stereo PCM. For MP3 output, the pipeline passes through the provider’s MP3 bytes unchanged and rejects responses in other formats. Lyria 3.5 and `lyria-3-clip-preview` use `v1alpha` `generate_content`. The pipeline decodes Lyria 3.5 MP3 responses into 44.1 kHz 16-bit stereo WAV via FFmpeg.
 
 ---
 
@@ -172,7 +172,7 @@ Verify sample rate, 16-bit stereo PCM format, and exact frame-count alignment ac
 
 ### 5. `ai-audio crossfade-loop`
 
-Apply an equal-power triangular FFmpeg loop-boundary crossfade to an existing WAV file.
+Apply an equal-power quarter-sine (`qsin`) FFmpeg loop-boundary crossfade to an existing WAV file.
 
 | Flag | Type / Choices | Default | Constraints / Notes |
 |---|---|---|---|
@@ -254,7 +254,7 @@ Defined in [`EXIT_CODES`](../src/ai_audio_pipeline/errors.py):
 | `1` | `PIPELINE_ERROR` | `AudioPipelineError` | Base / uncategorized pipeline error |
 | `2` | `VALIDATION_ERROR` | `ValidationError` / Pydantic | Invalid field, identifier, routing rule, or existing file without `overwrite` |
 | `3` | `PATH_BOUNDARY_ERROR` | `PathBoundaryError` | Path traversal, NUL byte, or symlink escaping `project_root` |
-| `4` | `BACKEND_UNAVAILABLE` | `BackendUnavailableError` | Missing credentials, HTTP 401/403/429/5xx, network error, or disabled realtime backend |
+| `4` | `BACKEND_UNAVAILABLE` | `BackendUnavailableError` | Missing credentials, HTTP 401/403/429/5xx, network error, or missing FFmpeg during decoding |
 | `5` | `BACKEND_TIMEOUT` | `BackendTimeoutError` | Google GenAI / mood extraction call exceeded `timeout_seconds` (`60.0`s default) |
 | `6` | `BACKEND_RESPONSE_ERROR` | `BackendResponseError` | Empty/corrupt audio, FFmpeg MP3 decode failure, or invalid WAV header |
 | `7` | `STEM_SYNC_ERROR` | `StemSyncError` | Stem sample-rate, channel/width, or frame-count mismatch |
@@ -282,10 +282,11 @@ When `--json` is passed to `ai-audio`, errors print to `stderr` in this structur
 
 | Command | `--fake` / `AI_AUDIO_BACKEND=fake` | Live Mode (Default) | External Dependencies |
 |---|---|---|---|
+| `generate-music` (`lyria-4`) | Synthesizes a 48 kHz stereo WAV or deterministic MP3 fixture | `v1beta` Interactions API | GenAI key for live requests, FFmpeg for MP3 decoding, resampling and crossfades |
 | `generate-music` (`lyria-3.5`) | Synthesizes deterministic 44.1 kHz WAV | Active (`v1alpha` `generate_content`) | GenAI key + `ffmpeg` (for MP3->WAV decode & crossfade) |
 | `generate-music` (`lyria-3-clip-preview`) | Synthesizes deterministic MP3 frames | Active (`v1alpha` `generate_content`) | GenAI key |
-| `stream-realtime` | Synthesizes deterministic 48 kHz stereo WAV | **Disabled** (`BACKEND_UNAVAILABLE`, exit `4`) | `ffmpeg` only if `--crossfade-ms > 0` |
-| `export-stems` | Synthesizes stems, runs `FakeMoodExtractor`, verifies sync, wires Godot | **Disabled** (`BACKEND_UNAVAILABLE`, exit `4`) | `ffmpeg` only if `--crossfade-ms > 0` |
+| `stream-realtime` | Synthesizes deterministic 48 kHz stereo WAV | Lyria 4 via `v1beta` Interactions API | GenAI key for live requests, FFmpeg for MP3 decoding, resampling and crossfades |
+| `export-stems` | Synthesizes stems, runs `FakeMoodExtractor`, verifies sync, wires Godot | Lyria 4 via `v1beta` Interactions API | GenAI key for live requests, FFmpeg for MP3 decoding, resampling and crossfades |
 | `verify-sync` | Local WAV inspection | Local WAV inspection | None |
 | `crossfade-loop` | Local FFmpeg execution | Local FFmpeg execution | `ffmpeg` |
 | `godot import-config` | Local file update | Local file update | None |
