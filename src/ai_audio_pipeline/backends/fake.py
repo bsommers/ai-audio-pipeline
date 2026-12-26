@@ -39,8 +39,9 @@ def _synthesize_stereo_pcm(seed_key: str, sample_rate: int, frame_count: int) ->
         t = idx / float(sample_rate)
         left = int(amplitude * math.sin(two_pi_f * t))
         right = int(amplitude * math.sin(two_pi_f * t + phase_offset))
-        samples.append(max(-32767, min(32767, left)))
-        samples.append(max(-32767, min(32767, right)))
+        # Amplitude is at most 8000 + 255 * 30 = 15650, safely inside int16.
+        samples.append(left)
+        samples.append(right)
 
     cycle_bytes = struct.pack(f"<{len(samples)}h", *samples)
     total_bytes = frame_count * _BYTES_PER_FRAME
@@ -121,9 +122,10 @@ class FakeLyriaBackend:
 
         seed = f"batch|{model}|{prompt}|{audio_format}|{sorted(p.name for p in image_paths)}"
         if audio_format == "wav":
-            frame_count = round(duration_seconds * _BATCH_SAMPLE_RATE)
-            pcm = _synthesize_stereo_pcm(seed, _BATCH_SAMPLE_RATE, frame_count)
-            return _encode_wav(pcm, _BATCH_SAMPLE_RATE)
+            sample_rate = _REALTIME_SAMPLE_RATE if model == "lyria-4" else _BATCH_SAMPLE_RATE
+            frame_count = round(duration_seconds * sample_rate)
+            pcm = _synthesize_stereo_pcm(seed, sample_rate, frame_count)
+            return _encode_wav(pcm, sample_rate)
         if audio_format == "mp3":
             return _synthesize_mp3(seed, duration_seconds)
         raise ValidationError(f"Unsupported audio_format: {audio_format}", field="audio_format")

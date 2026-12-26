@@ -2,8 +2,10 @@
 
 Documentation for `ai-audio-pipeline` — automated Google Lyria music generation, FFmpeg loop processing, stem sync verification, and Godot 4 audio wiring.
 
+**Interactive Showcase Site:** <https://bsommers.github.io/ai-audio-pipeline/> ([`index.html`](index.html))
+
 > [!NOTE]
-> **Realtime Status:** `models/lyria-realtime-exp` (`BidiGenerateMusic` / `aio.live.music.connect`) was retired by Google on 2026-12-15. Live `stream-realtime` and live `export-stems` are disabled (`BACKEND_UNAVAILABLE`, exit code `4`); `--fake` / `AI_AUDIO_BACKEND=fake` remains fully supported across all 9 commands. `lyria-3.5` and `lyria-3-clip-preview` remain active via `generate_content` on `v1alpha`.
+> **Realtime Status:** `models/lyria-realtime-exp` (`BidiGenerateMusic` / `aio.live.music.connect`) was retired by Google on 2026-12-15 and replaced by **`lyria-4`** via the `v1beta` Interactions API (`client.aio.interactions.create`, decoded/resampled to 48 kHz 16-bit stereo PCM). `lyria-3.5` and `lyria-3-clip-preview` remain active via `generate_content` on `v1alpha`, and `--fake` / `AI_AUDIO_BACKEND=fake` works offline across all 9 commands.
 
 ## User Documentation
 

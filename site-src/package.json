@@ -1,0 +1,28 @@
+{
+  "name": "ai-audio-pipeline-docs-viewer",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "esbuild md-viewer.ts --bundle --format=esm --splitting --minify --target=es2022 --outdir=../docs/assets/js --entry-names=md-viewer --chunk-names=chunks/[name]-[hash]"
+  },
+  "dependencies": {
+    "dompurify": "3.2.4",
+    "github-markdown-css": "5.8.1",
+    "highlight.js": "11.11.1",
+    "katex": "0.16.21",
+    "marked": "15.0.12",
+    "marked-alert": "2.1.2",
+    "marked-footnote": "1.4.0",
+    "marked-gfm-heading-id": "4.1.1",
+    "marked-highlight": "2.2.1",
+    "marked-katex-extension": "5.1.4",
+    "mermaid": "11.6.0"
+  },
+  "devDependencies": {
+    "@types/dompurify": "3.2.0",
+    "esbuild": "0.25.0",
+    "typescript": "5.8.2"
+  }
+}

@@ -65,13 +65,13 @@ def test_validate_crossfade_ms_boundaries() -> None:
     assert "25%" in exc_info.value.message
 
 
-@pytest.mark.skipif(not Path("/usr/bin/ffmpeg").exists(), reason="ffmpeg not installed")
+@pytest.mark.usefixtures("require_ffmpeg")
 def test_real_ffmpeg_crossfade_48khz_stereo_default_target(tmp_path: Path) -> None:
-    in_wav = tmp_path / "input_4_25s.wav"
+    in_wav = tmp_path / "Game Audio" / "intro café.wav"
     out_wav = tmp_path / "loop_4_0s.wav"
     _write_sine_wav(in_wav, 4.25, sample_rate=48000, channels=2, sample_width=2)
 
-    runner = SubprocessFFmpegRunner(binary="/usr/bin/ffmpeg")
+    runner = SubprocessFFmpegRunner()
     meta = crossfade_wav_loop(in_wav, out_wav, 250, runner=runner)
 
     assert meta.path == out_wav
@@ -90,7 +90,7 @@ def test_real_ffmpeg_crossfade_48khz_stereo_default_target(tmp_path: Path) -> No
         assert any(frames)
 
 
-@pytest.mark.skipif(not Path("/usr/bin/ffmpeg").exists(), reason="ffmpeg not installed")
+@pytest.mark.usefixtures("require_ffmpeg")
 @pytest.mark.parametrize(
     ("input_dur", "crossfade_ms"),
     [
@@ -108,7 +108,7 @@ def test_real_ffmpeg_crossfade_edges_on_4s_target(
     out_wav = tmp_path / f"out_{crossfade_ms}.wav"
     _write_sine_wav(in_wav, input_dur, sample_rate=48000, channels=2, sample_width=2)
 
-    runner = SubprocessFFmpegRunner(binary="/usr/bin/ffmpeg")
+    runner = SubprocessFFmpegRunner()
     meta = crossfade_wav_loop(
         in_wav,
         out_wav,

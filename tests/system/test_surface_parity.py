@@ -364,8 +364,12 @@ async def test_surface_registry_completeness() -> None:
 
 
 @pytest.mark.parametrize("case", PARITY_CASES, ids=lambda c: c.command.value)
-async def test_all_commands_surface_parity(case: ParityCase, tmp_path: Path) -> None:
+async def test_all_commands_surface_parity(
+    case: ParityCase, tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
     """TC-05b: Python API, CLI, and MCP produce identical structured outputs for every command."""
+    if case.command == CommandName.CROSSFADE_LOOP:
+        request.getfixturevalue("require_ffmpeg")
     root_api = tmp_path / "api"
     root_cli = tmp_path / "cli"
     root_mcp = tmp_path / "mcp"

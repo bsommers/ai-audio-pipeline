@@ -9,10 +9,10 @@ Game audio production for Godot 4 requires coordinating AI music generation, mul
 ## Goals & Non-Goals
 
 ### Goals
-- **Deterministic Model & Format Routing:** Enforce `lyria-3.5` (`wav` for `bgm`/`stinger`) and `lyria-3-clip-preview` (`mp3` for `loop` up to 30.0s) via `validate_music_routing` in [`pipeline.py`](../src/ai_audio_pipeline/core/pipeline.py).
+- **Deterministic Model & Format Routing:** Enforce `lyria-4` (`v1beta` Interactions API, `wav`/`mp3` for `bgm`/`loop`/`stinger`), `lyria-3.5` (`v1alpha`, `wav` for `bgm`/`stinger`), and `lyria-3-clip-preview` (`v1alpha`, `mp3` for `loop` up to 30.0s) via `validate_music_routing` in [`pipeline.py`](../src/ai_audio_pipeline/core/pipeline.py).
 - **Lossless WAV Normalization for Godot:** Decode MP3 payloads returned by `lyria-3.5` (detected via `is_mp3_bytes`) into 44.1 kHz, 16-bit signed LE stereo PCM WAV via `decode_mp3_to_wav_bytes` in [`audio_fx.py`](../src/ai_audio_pipeline/audio_fx.py) before Godot compression.
 - **Frame-Locked Interactive Stem Sets:** Stage multi-layer stems (`drums`, `bass`, `melody`, `ambient`), normalize frame counts (`normalize_wav_frames`), and verify zero-frame drift (`verify_stem_sync`) before atomic commit.
-- **Seamless Loop Crossfading:** Crossfade WAV loop boundaries (`crossfade_wav_loop`) using FFmpeg `acrossfade` with triangular curves while preserving target duration and PCM format.
+- **Seamless Loop Crossfading:** Crossfade WAV loop boundaries (`crossfade_wav_loop`) using FFmpeg `acrossfade` with equal-power quarter-sine (`qsin`) curves while preserving target duration and PCM format.
 - **Non-Destructive Godot 4 Integration:** Update `.import` sidecars (preserving `uid://` and unknown keys), add the `"Music"` bus to `default_bus_layout.tres`, emit `autoload/audio_manager.gd`, and optionally register the autoload in `project.godot`.
 - **Offline Determinism & Testability:** Execute all 9 commands deterministically in `--fake` / `AI_AUDIO_BACKEND=fake` mode via [`FakeLyriaBackend`](../src/ai_audio_pipeline/backends/fake.py) and [`FakeMoodExtractor`](../src/ai_audio_pipeline/backends/mood.py).
 
@@ -43,13 +43,12 @@ Game audio production for Godot 4 requires coordinating AI music generation, mul
 | Realtime PCM stream buffering & WAV parsing | Memory exhaustion from unbounded streams or malformed WAV headers | Hard cap `MAX_PCM_BYTES = 200 * 1024 * 1024` (200 MiB); validate `RIFF`/`WAVE` headers, channel/width bounds, and exact PCM byte length | [`MAX_PCM_BYTES`](../src/ai_audio_pipeline/wav_utils.py#L12), [`inspect_wav_bytes`](../src/ai_audio_pipeline/wav_utils.py#L64-L115) |
 | Target workspace artifacts | Partial/corrupt writes on crash or concurrent access; accidental overwrite | Sibling temp file (`mkstemp`) + `fsync` + `os.replace`; `_ensure_can_write` blocks overwrites unless `overwrite=True` | [`atomic_write_bytes`](../src/ai_audio_pipeline/paths.py#L135-L149), [`_ensure_can_write`](../src/ai_audio_pipeline/core/pipeline.py#L172-L179) |
 
-## Retired Realtime Status & Residual Risks
+## Stem Backend Upgrade & Residual Risks
 
-### Retired Live Realtime Backend (`models/lyria-realtime-exp`)
-- Google retired the live `models/lyria-realtime-exp` endpoint (`BidiGenerateMusic` / `client.aio.live.music.connect`) on **2026-12-15** with no direct replacement.
-- In [`GoogleGenAILyriaBackend.stream_realtime_pcm`](../src/ai_audio_pipeline/backends/google_genai.py#L168-L184), the live streaming implementation is commented out and immediately raises `BackendUnavailableError` (exit code `4`).
-- Consequently, `stream_realtime_music` and `export_stem_set` cannot hit live Google backends and operate offline only via `--fake` / `AI_AUDIO_BACKEND=fake` ([`FakeLyriaBackend`](../src/ai_audio_pipeline/backends/fake.py)).
-- Batch generation via `lyria-3.5` and `lyria-3-clip-preview` remains active on `api_version="v1alpha"` using `response_modalities=["AUDIO"]` (omitting `response_mime_type`).
+### Replaced Retired Realtime Backend (`models/lyria-realtime-exp` → `lyria-4`)
+- Google retired the live `models/lyria-realtime-exp` endpoint (`BidiGenerateMusic` / `client.aio.live.music.connect`) on **2026-12-15**.
+- [`GoogleGenAILyriaBackend.stream_realtime_pcm`](../src/ai_audio_pipeline/backends/google_genai.py) now routes stem generation to **`lyria-4`** via the `v1beta` Interactions API (`client.aio.interactions.create`), decoding/resampling outputs to 48 kHz 16-bit stereo PCM via `decode_audio_to_pcm_bytes` (with `models/lyria-realtime-exp` preserved as a legacy alias).
+- Batch generation via `lyria-3.5` and `lyria-3-clip-preview` remains active on `api_version="v1alpha"` using `response_modalities=["AUDIO"]` (omitting `response_mime_type`); offline `--fake` / `AI_AUDIO_BACKEND=fake` remains fully supported.
 
 ### Residual Risks
 - **System `ffmpeg` Dependency:** WAV decoding of `lyria-3.5` MP3 payloads and loop crossfading require an `ffmpeg` binary on `PATH` (failures raise `BackendResponseError` or `CrossfadeError`).

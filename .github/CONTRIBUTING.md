@@ -35,3 +35,7 @@ GitHub's community profile recognizes a code of conduct only under this spelling
 - in the repository root, `.github/`, or `docs/`
 
 `CODE-OF-CONDUCT.md` (hyphens) is not recognized. Contribution guidelines use the same directories with the name `CONTRIBUTING.md` or `CONTRIBUTING.txt`.
+
+## Security and review
+
+Follow SECURITY.md for vulnerability reports. Keep sensitive details out of public issues. For a prototype, describe its limits, provide a small reproducible example and identify anything that still needs manual verification. Include the checks run and their results in the PR. Resolve review conversations before merging.

@@ -18,6 +18,11 @@ func _ready() -> void:
 \tadd_child(music_player)
 
 func load_stem_track(track_id: String, duration_fade: float = 1.0) -> void:
+\tvar id_regex := RegEx.new()
+\tid_regex.compile("^[a-z][a-z0-9_]{0,63}$")
+\tif id_regex.search(track_id) == null:
+\t\tpush_error("AudioManager: invalid track_id '%s'" % track_id)
+\t\treturn
 \tvar base_path := "res://assets/audio/stems/%s/%s" % [track_id, track_id]
 \tvar melody_stream := load(base_path + "_melody.wav") as AudioStream
 \tvar bass_stream := load(base_path + "_bass.wav") as AudioStream
@@ -84,7 +89,9 @@ _AGENT_RULES_MD = """\
 ## 1. Agent Role & Objective
 You are the **Game Audio & Adaptive Music Engineer** for this Godot 4 project. Your job is to
 generate, organize, stem-split, and wire adaptive audio assets into Godot scenes using the
-`google-lyria` MCP server (`generate_music` and `stream_realtime_music`).
+`google-lyria` MCP server (`generate_music`, `stream_realtime_music`, `export_stem_set`,
+`verify_stem_sync`, `crossfade_loop`, `configure_godot_import`, `ensure_music_bus`,
+`wire_godot_project`, `export_agent_rules`).
 
 ---
 
@@ -94,6 +101,7 @@ Save all generated audio assets inside `res://assets/audio/` using strict `snake
 * **30s Placeholder / Ambient Loops:** `res://assets/audio/music/loop_<zone>.mp3`
 * **Interactive Stem Sets:** `res://assets/audio/stems/<track_id>/<track_id>_<layer>.wav`
   * Standard layer suffixes: `_drums.wav`, `_bass.wav`, `_melody.wav`, `_ambient.wav`
+* **One-Shot Stingers:** `res://assets/audio/sfx/stinger_<name>.wav`
 
 ---
 
@@ -107,18 +115,17 @@ Save all generated audio assets inside `res://assets/audio/` using strict `snake
 2. **Rapid 30s Loops (`generate_music`):**
    * Use `model="lyria-3-clip-preview"` (outputs `.mp3`) only for quick prototyping or ambient
      background beds.
-3. **Interactive Stems & Adaptive State Prototyping (`stream_realtime_music`):**
-   * Use `models/lyria-realtime-exp` (48 kHz 16-bit stereo `.wav`) when generating multi-layer
-     interactive music stems or testing combat/exploration transitions. Set `play_live=False`
-     during batch stem exports unless the user explicitly asks to audition live.
+3. **Interactive Stems & Adaptive State Generation (`export_stem_set` / `stream_realtime_music`):**
+   * Uses `lyria-4` (`v1beta` Interactions API, 48 kHz 16-bit stereo `.wav`) when generating
+     multi-layer interactive music stems or testing combat/exploration transitions. Set
+     `play_live=False` during batch stem exports unless the user explicitly asks to audition live.
+   * Note: `models/lyria-realtime-exp` was retired on 2026-12-15 and maps to `lyria-4`.
 
 ---
 
 ## 4. Automated Stem-Export Workflow
-Because `lyria-realtime-exp` supports real-time stem muting (`mute_drums`, `mute_bass`) and prompt
-isolation, whenever the user requests **interactive stems** or **adaptive layers** for a
-zone/encounter, execute the following multi-pass export using identical `bpm` and harmonic
-key/style prompts:
+Use `export_stem_set` (or individual `stream_realtime_music` calls with identical `bpm` and
+harmonic key/style prompts) to export isolated layers:
 
 1. **Pass 1 — Percussion Stem (`<track_id>_drums.wav`):**
    * Call `stream_realtime_music` with `prompt="<genre/tempo> percussion and drum groove only,
@@ -169,11 +176,11 @@ def render_agent_rules_md() -> str:
 def export_agent_rules(req: ExportAgentRulesRequest) -> ExportAgentRulesResult:
     """Write the Godot 4 audio automation rules file into project_root."""
     output_path = resolve_project_path(req.project_root, req.filename)
-    if output_path.exists() and not req.overwrite:
+    if (output_path.exists() or output_path.is_symlink()) and not req.overwrite:
         raise ValidationError(
             f"Target rules file '{req.filename}' already exists and overwrite is False",
             field="overwrite",
             details={"output_path": str(output_path)},
         )
-    atomic_write_text(output_path, render_agent_rules_md())
+    atomic_write_text(output_path, render_agent_rules_md(), overwrite=req.overwrite)
     return ExportAgentRulesResult(output_path=output_path, written=True)

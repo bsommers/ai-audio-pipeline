@@ -87,7 +87,7 @@ All stems are synthesized, optionally crossfaded, frame-normalized (`normalize_w
 
 [`backends/base.py`](../src/ai_audio_pipeline/backends/base.py) defines 4 structural `Protocol` interfaces injected via `PipelineContext`:
 - `LyriaBackend`: `generate_music_bytes(...)` and `stream_realtime_pcm(...)`
-  - **Production ([`GoogleGenAILyriaBackend`](../src/ai_audio_pipeline/backends/google_genai.py)):** Calls `client.aio.models.generate_content` with `api_version="v1alpha"` and `GenerateContentConfig(response_modalities=["AUDIO"])` (omitting `response_mime_type`) for `lyria-3.5` and `lyria-3-clip-preview`. `stream_realtime_pcm` is disabled because Google retired `models/lyria-realtime-exp` (`BidiGenerateMusic` / `aio.live.music.connect`) on 2026-12-15 and raises `BackendUnavailableError`.
+  - **Production ([`GoogleGenAILyriaBackend`](../src/ai_audio_pipeline/backends/google_genai.py)):** Calls `client.aio.models.generate_content` with `api_version="v1alpha"` and `GenerateContentConfig(response_modalities=["AUDIO"])` (omitting `response_mime_type`) for `lyria-3.5` and `lyria-3-clip-preview`, and calls `client.aio.interactions.create` with `api_version="v1beta"` for `lyria-4` (tracks and isolated 48 kHz stereo stems, decoding/resampling via `decode_audio_to_pcm_bytes`). The retired `models/lyria-realtime-exp` identifier maps to `lyria-4` as a legacy alias.
   - **Fake ([`FakeLyriaBackend`](../src/ai_audio_pipeline/backends/fake.py)):** Synthesizes deterministic SHA-256-seeded stereo PCM WAV (44.1 kHz batch, 48 kHz realtime) or ID3+MPEG frames (`mp3`), tracks `calls`, and supports indexed fault injection (`Exception`, `"corrupt_wav"`, `"frame_drift"`).
 - `MoodExtractor`: [`GoogleGenAIMoodExtractor`](../src/ai_audio_pipeline/backends/mood.py) (`gemini-2.5-flash`) or [`FakeMoodExtractor`](../src/ai_audio_pipeline/backends/mood.py) (deterministic from sorted basenames).
 - `LiveAudioPlayer`: [`NullLiveAudioPlayer`](../src/ai_audio_pipeline/backends/playback.py) (raises `AudioPlaybackUnavailableError`) or `RecordingLiveAudioPlayer`.
@@ -96,7 +96,7 @@ All stems are synthesized, optionally crossfaded, frame-normalized (`normalize_w
 ## Audio Processing (`audio_fx.py` & `wav_utils.py`)
 
 - **MP3-to-WAV Decode (`decode_mp3_to_wav_bytes`):** Invokes `ffmpeg -ar 44100 -ac 2 -c:a pcm_s16le` via temp files when `is_mp3_bytes` matches `lyria-3.5` output.
-- **Loop Crossfading (`crossfade_wav_loop`):** Validates `crossfade_ms` (`0` or `[10..5000]`, `<= 25%` of target duration), splits audio into head/body/tail via `_build_filter_complex`, applies `acrossfade=d=...:c1=tri:c2=tri` + `concat`, and normalizes output frames (`_normalize_frames`) while enforcing matching sample rate, channels, and sample width.
+- **Loop Crossfading (`crossfade_wav_loop`):** Validates `crossfade_ms` (`0` or `[10..5000]`, `<= 25%` of target duration), splits audio into head/body/tail via `_build_filter_complex`, applies equal-power `acrossfade=d=...:c1=qsin:c2=qsin` + `concat`, and normalizes output frames (`_normalize_frames`) while enforcing matching sample rate, channels, and sample width.
 - **WAV & Sync Verification ([`wav_utils.py`](../src/ai_audio_pipeline/wav_utils.py)):** Enforces `MAX_PCM_BYTES = 200 MiB`, 16-bit mono/stereo validation, RIFF/WAVE header & byte-length checks (`inspect_wav_bytes`), deterministic trim/zero-pad (`normalize_wav_frames`), and `verify_stem_sync` (requires 2 channels, `sample_width=2`, matching `expected_sample_rate` and `expected_frame_count`, raising `StemSyncError` on mismatch).
 
 ## Output Storage & `res://` Layout

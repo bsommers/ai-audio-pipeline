@@ -5,12 +5,18 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ai_audio_pipeline.errors import ValidationError
+from ai_audio_pipeline.errors import GodotIntegrationError, ValidationError
 from ai_audio_pipeline.models import GodotImportRequest, GodotImportResult
-from ai_audio_pipeline.paths import atomic_write_text, resolve_project_path, to_res_path
+from ai_audio_pipeline.paths import (
+    atomic_write_text,
+    read_bounded_file_bytes,
+    resolve_project_path,
+    to_res_path,
+)
 
 _SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({".wav", ".mp3", ".ogg"})
 _SECTION_RE = re.compile(r"^\[([^\]]+)\]\s*$")
+_MAX_IMPORT_BYTES = 1024 * 1024
 
 _IMPORTER_CONFIG: dict[str, tuple[str, str]] = {
     ".wav": ('"wav"', '"AudioStreamWAV"'),
@@ -105,9 +111,18 @@ def configure_godot_import(req: GodotImportRequest) -> GodotImportResult:
     res_path = to_res_path(req.project_root, resolved_audio)
     created = not import_path.exists()
 
+    existing_text: str | None = None
     sections: dict[str, list[tuple[str | None, str]]] = {}
     if not created:
-        sections = _parse_import_sections(import_path.read_text(encoding="utf-8"))
+        try:
+            raw_bytes = read_bounded_file_bytes(import_path, _MAX_IMPORT_BYTES, field="import_path")
+            existing_text = raw_bytes.decode("utf-8")
+        except (ValidationError, UnicodeDecodeError, OSError) as exc:
+            raise GodotIntegrationError(
+                f"Failed to read Godot .import file: {exc}",
+                details={"path": str(import_path)},
+            ) from exc
+        sections = _parse_import_sections(existing_text)
 
     preserved_uid = _extract_uid(sections.get("remap", []))
 
@@ -135,7 +150,7 @@ def configure_godot_import(req: GodotImportRequest) -> GodotImportResult:
     sections["params"] = _upsert_section_keys(sections.get("params", []), params_updates)
 
     rendered = _render_sections(sections)
-    if created or import_path.read_text(encoding="utf-8") != rendered:
+    if created or existing_text != rendered:
         atomic_write_text(import_path, rendered)
 
     return GodotImportResult(

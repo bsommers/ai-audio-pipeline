@@ -20,3 +20,9 @@ build/
 .grok/skills/
 .opencode/skills/
 .pi/skills/
+.env
+.env.*
+credentials.toml
+*.pem
+*.key
+site-src/node_modules/

@@ -143,17 +143,9 @@ Protocols in [src/ai_audio_pipeline/backends/base.py](../src/ai_audio_pipeline/b
 
 ## 5. Extension Recipes
 
-### Replacing the Disabled `models/lyria-realtime-exp` Stream
+### `lyria-4` (`v1beta`) Stem & Track Backend
 
-[`GoogleGenAILyriaBackend.stream_realtime_pcm`](../src/ai_audio_pipeline/backends/google_genai.py#L179-L269) currently raises `BackendUnavailableError` and retains the retired `client.aio.live.music.connect` implementation as a commented-out reference block.
-
-1. **Preserve the `LyriaBackend.stream_realtime_pcm` contract**: return raw `48000` Hz, `16-bit` signed little-endian, `2`-channel PCM `bytes` (4 bytes/frame), bounded by [`MAX_PCM_BYTES`](../src/ai_audio_pipeline/backends/google_genai.py#L22) (`200 * 1024 * 1024` bytes), enforcing `timeout_seconds` via `asyncio.wait_for` and translating SDK/OS exceptions with `translate_sdk_error(exc, api_key)` so API keys are redacted.
-2. **Replace or update the model & backend call**:
-   - Update [`MusicModel.LYRIA_REALTIME`](../src/ai_audio_pipeline/models.py#L14) if the new streaming/stem model uses a new identifier, or adapt `GoogleGenAILyriaBackend.stream_realtime_pcm` (using the commented block in [google_genai.py](../src/ai_audio_pipeline/backends/google_genai.py#L196-L269) for `WeightedPrompt` / `LiveMusicGenerationConfig` / `MAX_PCM_BYTES` buffering pattern).
-   - If the replacement returns encoded audio (WAV/MP3) instead of raw PCM, decode/resample it to 48 kHz 16-bit stereo PCM inside `stream_realtime_pcm` so [`stream_realtime_music`](../src/ai_audio_pipeline/core/pipeline.py#L262) and [`export_stem_set`](../src/ai_audio_pipeline/core/pipeline.py#L317) continue to receive frame-aligned PCM.
-3. **Update tests**:
-   - Replace `test_google_genai_realtime_stream_disabled` in [tests/unit/test_backends.py](../tests/unit/test_backends.py#L294) with mock client assertions covering `WeightedPrompt`/config arguments, chunk truncation at `target_bytes`, empty stream `BackendResponseError`, and `BackendTimeoutError`.
-   - Re-verify [tests/unit/test_pipeline.py](../tests/unit/test_pipeline.py), [tests/integration/test_stem_workflow.py](../tests/integration/test_stem_workflow.py), and [tests/torture/test_fault_injection.py](../tests/torture/test_fault_injection.py).
+[`GoogleGenAILyriaBackend.stream_realtime_pcm`](../src/ai_audio_pipeline/backends/google_genai.py) and `generate_music_bytes(..., model="lyria-4")` call `client.aio.interactions.create` on `api_version="v1beta"` (`store=False`), decode/resample audio outputs to `48000` Hz `16-bit` stereo PCM via `decode_audio_to_pcm_bytes`, bound payloads with `MAX_WAV_BYTES` / `MAX_PCM_BYTES`, enforce `asyncio.wait_for(..., timeout=timeout_seconds)`, close `client.aio`, and translate SDK errors via `translate_sdk_error(exc, api_key) from None`. Legacy `models/lyria-realtime-exp` calls are transparently aliased to `lyria-4`.
 
 ### Adding a New Command Across All Surfaces
 
@@ -219,5 +211,5 @@ Run branch coverage directly (required minimum `>= 90%`):
 - **`response_mime_type` rejected by Lyria**: `GenerateContentRequest` rejects `audio/*` in `response_mime_type`; pass only `types.GenerateContentConfig(response_modalities=["AUDIO"])` ([google_genai.py](../src/ai_audio_pipeline/backends/google_genai.py#L156-L157)).
 - **MP3 bytes inside WAV requests**: `lyria-3.5` returns `audio/mpeg` (`ID3...`) even when `audio_format="wav"`. [`generate_music`](../src/ai_audio_pipeline/core/pipeline.py#L221-L226) detects MP3 headers via `is_mp3_bytes()` and transcodes via `decode_mp3_to_wav_bytes()` (FFmpeg `pcm_s16le`) before WAV inspection and crossfading.
 - **`mcp 2.3.0` server class**: `mcp>=1.0` in `2.3.0` exposes `MCPServer` at `mcp.server.mcpserver.MCPServer` rather than legacy `FastMCP`; keep [mcp_server.py](../src/ai_audio_pipeline/mcp_server.py#L10) aligned with this import and `structured_output=True`.
-- **`models/lyria-realtime-exp` retired (2026-12-15)**: Google shut down `BidiGenerateMusic` / `live.music.connect` (`1008 policy violation`), so `GoogleGenAILyriaBackend.stream_realtime_pcm` is intentionally disabled with `BackendUnavailableError` while `--fake` / `AI_AUDIO_BACKEND=fake` offline stem workflows remain fully functional.
+- **`lyria-4` uses `v1beta` Interactions API**: `client.aio.interactions.create(model="lyria-4", input=..., store=False)` replaces the retired `models/lyria-realtime-exp` `BidiGenerateMusic` endpoint (shut down 2026-12-15); `decode_audio_to_pcm_bytes` normalizes WAV/MP3 outputs to 48 kHz 16-bit stereo PCM.
 - **Transient empty audio response**: `lyria-3.5` has occasionally returned a `GenerateContentResponse` with no `inline_data.data` audio payload; `_extract_audio_bytes()` raises `BackendResponseError("Lyria backend returned no audio bytes")`, and callers should retry.

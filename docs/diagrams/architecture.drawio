@@ -61,7 +61,7 @@
         <mxCell id="ext_clip" value="ACTIVE: lyria-3-clip-preview (v1alpha)&#10;Loop MP3 (&lt;= 30.0s)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="450" y="585" width="340" height="65" as="geometry" />
         </mxCell>
-        <mxCell id="ext_rt" value="RETIRED 2026-12-15 / DISABLED&#10;models/lyria-realtime-exp (BidiGenerateMusic)&#10;Raises BackendUnavailableError; --fake works offline" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;dashed=1;dashPattern=6 4;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+        <mxCell id="ext_rt" value="ACTIVE: lyria-4 (v1beta Interactions API)&#10;48 kHz WAV/MP3 tracks &amp; isolated stems&#10;Replaces retired models/lyria-realtime-exp" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="820" y="585" width="380" height="65" as="geometry" />
         </mxCell>
 

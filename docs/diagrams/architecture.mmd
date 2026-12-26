@@ -21,10 +21,11 @@ flowchart TD
         PlayProto["LiveAudioPlayer (NullLiveAudioPlayer, RecordingLiveAudioPlayer)"]
     end
 
-    subgraph External["Google GenAI v1alpha API"]
+    subgraph External["Google GenAI APIs"]
         Lyria35["lyria-3.5 (BGM/Stinger WAV, MP3->FFmpeg WAV decode)"]
         LyriaClip["lyria-3-clip-preview (Loop MP3, <= 30s)"]
-        LyriaRT["models/lyria-realtime-exp (BidiGenerateMusic) - RETIRED 2026-12-15 / DISABLED"]
+        GeminiMood["gemini-2.5-flash (mood extraction)"]
+        Lyria4["lyria-4 (v1beta Interactions API, 48 kHz WAV/MP3 & stems)"]
     end
 
     subgraph Storage["Godot Project Storage (<project_root>)"]
@@ -52,8 +53,8 @@ flowchart TD
 
     LyriaProto -->|"v1alpha generate_content"| Lyria35
     LyriaProto -->|"v1alpha generate_content"| LyriaClip
-    LyriaProto -.->|"DISABLED in live; --fake works offline"| LyriaRT
-    MoodProto -->|"v1alpha"| Lyria35
+    LyriaProto -->|"v1beta interactions.create"| Lyria4
+    MoodProto -->|"default generate_content"| GeminiMood
 
     Paths --> MusicDir
     Paths --> SfxDir
@@ -69,6 +70,5 @@ flowchart TD
 
     class PyAPI,CLI,MCP client
     class Disp,Pipe,Paths,Err,Wav,FX,GodotMod core
-    class LyriaProto,MoodProto,PlayProto,Lyria35,LyriaClip backend
+    class LyriaProto,MoodProto,PlayProto,Lyria35,LyriaClip,Lyria4 backend
     class MusicDir,SfxDir,StemsDir,GodotCfg,Rules storage
-    class LyriaRT retired

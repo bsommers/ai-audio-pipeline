@@ -25,7 +25,12 @@ from ai_audio_pipeline.backends import (
     MoodExtractor,
     NullLiveAudioPlayer,
 )
-from ai_audio_pipeline.errors import BackendResponseError, BackendUnavailableError, ValidationError
+from ai_audio_pipeline.errors import (
+    AudioPlaybackUnavailableError,
+    BackendResponseError,
+    BackendUnavailableError,
+    ValidationError,
+)
 from ai_audio_pipeline.godot import configure_godot_import, wire_godot_project
 from ai_audio_pipeline.models import (
     AudioFormat,
@@ -49,6 +54,7 @@ from ai_audio_pipeline.models import (
 )
 from ai_audio_pipeline.paths import (
     atomic_write_bytes,
+    file_lock,
     resolve_audio_output_path,
     resolve_project_path,
     validate_identifier,
@@ -64,6 +70,13 @@ from ai_audio_pipeline.wav_utils import (
 _REALTIME_SAMPLE_RATE = 48000
 _REALTIME_CHANNELS = 2
 _REALTIME_SAMPLE_WIDTH = 2
+_MAX_MOOD_CHARS = 256
+
+
+def _sanitize_mood_descriptor(text: str) -> str:
+    """Strip control chars/newlines and cap mood descriptor length."""
+    cleaned = " ".join("".join(ch if ord(ch) >= 0x20 else " " for ch in text).split())
+    return cleaned[:_MAX_MOOD_CHARS].strip()
 
 
 @dataclass(frozen=True)
@@ -112,9 +125,16 @@ class PipelineContext:
 
 def default_context(fake: bool | None = None) -> PipelineContext:
     """Build default PipelineContext using fake or Google GenAI backends."""
-    use_fake = (
-        fake if fake is not None else os.environ.get("AI_AUDIO_BACKEND", "").lower() == "fake"
-    )
+    if fake is not None:
+        use_fake = fake
+    else:
+        raw_mode = os.environ.get("AI_AUDIO_BACKEND", "").strip().lower()
+        if raw_mode not in ("", "fake", "live"):
+            raise ValidationError(
+                f"Invalid AI_AUDIO_BACKEND='{raw_mode}': expected 'fake', 'live', or unset",
+                field="AI_AUDIO_BACKEND",
+            )
+        use_fake = raw_mode == "fake"
     if use_fake:
         return PipelineContext(
             backend=FakeLyriaBackend(),
@@ -159,6 +179,22 @@ def validate_music_routing(req: GenerateMusicRequest) -> None:
                 f"{req.model} requires duration_seconds <= 30.0, got {req.duration_seconds}",
                 field="duration_seconds",
             )
+    elif req.model == MusicModel.LYRIA_4.value:
+        if req.audio_format not in (AudioFormat.WAV.value, AudioFormat.MP3.value):
+            raise ValidationError(
+                f"{req.model} requires audio_format in ('wav', 'mp3'), got '{req.audio_format}'",
+                field="audio_format",
+            )
+        if req.kind not in (LoopKind.BGM.value, LoopKind.LOOP.value, LoopKind.STINGER.value):
+            raise ValidationError(
+                f"{req.model} requires kind in ('bgm', 'loop', 'stinger'), got '{req.kind}'",
+                field="kind",
+            )
+        if req.duration_seconds > 300.0:
+            raise ValidationError(
+                f"{req.model} requires duration_seconds <= 300.0, got {req.duration_seconds}",
+                field="duration_seconds",
+            )
     else:  # pragma: no cover
         raise ValidationError(f"Unsupported model: {req.model}", field="model")
 
@@ -171,8 +207,8 @@ def validate_music_routing(req: GenerateMusicRequest) -> None:
 
 
 def _ensure_can_write(path: Path, overwrite: bool) -> None:
-    """Refuse to overwrite an existing artifact unless overwrite=True."""
-    if path.exists() and not overwrite:
+    """Refuse to overwrite an existing artifact or dangling symlink unless overwrite=True."""
+    if (path.exists() or path.is_symlink()) and not overwrite:
         raise ValidationError(
             f"Target file already exists and overwrite is False: {path}",
             field="overwrite",
@@ -230,12 +266,25 @@ async def generate_music(req: GenerateMusicRequest, ctx: PipelineContext) -> Gen
     )
     _ensure_can_write(output_path, req.overwrite)
 
+    backend_prompt = req.prompt
+    backend_images = validated_images
+    if req.model == MusicModel.LYRIA_4.value and validated_images:
+        if ctx.mood_extractor is None:
+            raise BackendUnavailableError(
+                "MoodExtractor is required when image_paths are provided with lyria-4"
+            )
+        raw_mood = await ctx.mood_extractor.extract_mood(validated_images, ctx.timeout_seconds)
+        clean_mood = _sanitize_mood_descriptor(raw_mood)
+        if clean_mood:
+            backend_prompt = f"{req.prompt}, {clean_mood}"
+        backend_images = []
+
     raw_bytes = await ctx.backend.generate_music_bytes(
         model=req.model,
-        prompt=req.prompt,
+        prompt=backend_prompt,
         audio_format=req.audio_format,
         duration_seconds=_request_duration(req.duration_seconds, req.crossfade_ms),
-        image_paths=validated_images,
+        image_paths=backend_images,
         timeout_seconds=ctx.timeout_seconds,
     )
 
@@ -258,14 +307,14 @@ async def generate_music(req: GenerateMusicRequest, ctx: PipelineContext) -> Gen
         frame_count: int | None = wav_meta.frame_count
         duration_seconds = wav_meta.duration_seconds
     else:
-        if not raw_bytes:
-            raise BackendResponseError("Backend returned empty MP3 payload")
+        if not raw_bytes or not is_mp3_bytes(raw_bytes):
+            raise BackendResponseError("Backend returned empty or invalid MP3 payload")
         final_bytes = raw_bytes
         sample_rate = None
         frame_count = None
         duration_seconds = req.duration_seconds
 
-    atomic_write_bytes(output_path, final_bytes)
+    atomic_write_bytes(output_path, final_bytes, overwrite=req.overwrite)
 
     import_file: Path | None = None
     if req.configure_godot_import:
@@ -307,9 +356,13 @@ async def stream_realtime_music(
         layer=req.layer,
     )
     _ensure_can_write(output_path, req.overwrite)
+    if req.play_live and isinstance(ctx.live_player, NullLiveAudioPlayer):
+        raise AudioPlaybackUnavailableError(
+            "No live audio playback device configured; pass play_live=False to export offline"
+        )
 
     pcm = await ctx.backend.stream_realtime_pcm(
-        model=MusicModel.LYRIA_REALTIME.value,
+        model=MusicModel.LYRIA_4.value,
         prompt=req.prompt,
         bpm=req.bpm,
         duration_seconds=_request_duration(req.duration_seconds, req.crossfade_ms),
@@ -339,7 +392,7 @@ async def stream_realtime_music(
         ctx.ffmpeg_runner,
         ctx.timeout_seconds,
     )
-    atomic_write_bytes(output_path, final_bytes)
+    atomic_write_bytes(output_path, final_bytes, overwrite=req.overwrite)
 
     import_file: Path | None = None
     if req.configure_godot_import:
@@ -387,20 +440,27 @@ async def export_stem_set(req: ExportStemSetRequest, ctx: PipelineContext) -> Ex
         _ensure_can_write(out_path, req.overwrite)
         target_paths[layer] = (out_path, res_path)
 
+    if req.play_live and isinstance(ctx.live_player, NullLiveAudioPlayer):
+        raise AudioPlaybackUnavailableError(
+            "No live audio playback device configured; pass play_live=False to export offline"
+        )
+
     mood_descriptor: str | None = None
     if validated_images:
         if ctx.mood_extractor is None:
             raise BackendUnavailableError(
                 "MoodExtractor is required when image_paths are provided"
             )
-        mood_descriptor = await ctx.mood_extractor.extract_mood(
+        raw_mood = await ctx.mood_extractor.extract_mood(
             validated_images,
             ctx.timeout_seconds,
         )
+        mood_descriptor = _sanitize_mood_descriptor(raw_mood) or None
 
     request_duration = _request_duration(req.duration_seconds, req.crossfade_ms)
     target_frames = round(req.duration_seconds * _REALTIME_SAMPLE_RATE)
     staged_bytes: dict[StemLayer, bytes] = {}
+    staged_pcms: dict[StemLayer, bytes] = {}
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_dir_path = Path(tmp_dir)
@@ -414,7 +474,7 @@ async def export_stem_set(req: ExportStemSetRequest, ctx: PipelineContext) -> Ex
             layer_prompt = f"{base_prompt}, {spec.prompt_suffix}"
 
             pcm = await ctx.backend.stream_realtime_pcm(
-                model=MusicModel.LYRIA_REALTIME.value,
+                model=MusicModel.LYRIA_4.value,
                 prompt=layer_prompt,
                 bpm=req.bpm,
                 duration_seconds=request_duration,
@@ -429,12 +489,7 @@ async def export_stem_set(req: ExportStemSetRequest, ctx: PipelineContext) -> Ex
                 sample_width=_REALTIME_SAMPLE_WIDTH,
             )
             if req.play_live:
-                ctx.live_player.play_pcm(
-                    pcm,
-                    _REALTIME_SAMPLE_RATE,
-                    _REALTIME_CHANNELS,
-                    _REALTIME_SAMPLE_WIDTH,
-                )
+                staged_pcms[layer] = pcm
 
             out_path = target_paths[layer][0]
             processed_bytes, _ = _process_wav_bytes(
@@ -466,16 +521,44 @@ async def export_stem_set(req: ExportStemSetRequest, ctx: PipelineContext) -> Ex
             raise_on_mismatch=True,
         )
 
-    for layer in req.layers:
-        atomic_write_bytes(target_paths[layer][0], staged_bytes[layer])
+    if req.play_live:
+        for layer in req.layers:
+            ctx.live_player.play_pcm(
+                staged_pcms[layer],
+                _REALTIME_SAMPLE_RATE,
+                _REALTIME_CHANNELS,
+                _REALTIME_SAMPLE_WIDTH,
+            )
 
+    stems_dir = next(iter(target_paths.values()))[0].parent
+    lock_path = stems_dir / f".{clean_track_id}.lock"
     final_stem_paths = {layer.value: target_paths[layer][0] for layer in req.layers}
-    sync_report = verify_stem_sync(
-        final_stem_paths,
-        expected_sample_rate=_REALTIME_SAMPLE_RATE,
-        expected_duration_seconds=req.duration_seconds,
-        raise_on_mismatch=True,
-    )
+    with file_lock(lock_path):
+        backups: dict[Path, bytes | None] = {}
+        for layer in req.layers:
+            dest = target_paths[layer][0]
+            _ensure_can_write(dest, req.overwrite)
+            backups[dest] = dest.read_bytes() if dest.exists() else None
+        try:
+            for layer in req.layers:
+                atomic_write_bytes(
+                    target_paths[layer][0],
+                    staged_bytes[layer],
+                    overwrite=req.overwrite,
+                )
+            sync_report = verify_stem_sync(
+                final_stem_paths,
+                expected_sample_rate=_REALTIME_SAMPLE_RATE,
+                expected_duration_seconds=req.duration_seconds,
+                raise_on_mismatch=True,
+            )
+        except Exception:
+            for dest, prev in backups.items():
+                if prev is None:
+                    dest.unlink(missing_ok=True)
+                else:
+                    atomic_write_bytes(dest, prev, overwrite=True)
+            raise
 
     godot_wiring: WireGodotProjectResult | None = None
     import_paths: set[Path] = set()

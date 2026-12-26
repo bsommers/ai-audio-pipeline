@@ -79,9 +79,9 @@ Then configure its Godot `.import` sidecar for looping:
 
 ---
 
-## Recipe 5: Offline `--fake` Multi-Stem Export + Godot 4 Wiring
+## Recipe 5: Offline `--fake` (or Live `lyria-4`) Multi-Stem Export + Godot 4 Wiring
 
-Because live `models/lyria-realtime-exp` is retired as of 2026-12-15, use `--fake` (or `AI_AUDIO_BACKEND=fake`) to run and validate the complete interactive stem workflow locally:
+Use `--fake` (or `AI_AUDIO_BACKEND=fake`) to validate the complete interactive stem workflow locally at zero API cost (omit `--fake` to call live `lyria-4` on `v1beta`):
 
 1. Export frame-locked 48 kHz stereo stems (`drums`, `bass`, `melody`) and wire `default_bus_layout.tres`, `.import` files, and `autoload/audio_manager.gd`:
 
@@ -173,7 +173,6 @@ Verification artifacts are written under `target/verify/` (`STATUS`, `summary.ts
 
 | Symptom / Error Code | Exit Code | Root Cause | Resolution |
 |---|---|---|---|
-| `BACKEND_UNAVAILABLE`: `models/lyria-realtime-exp` disabled | `4` | Google retired `BidiGenerateMusic` / `live.music.connect` on 2026-12-15 | Use `--fake` or `AI_AUDIO_BACKEND=fake` for `stream-realtime` / `export-stems`; use `generate-music` (`lyria-3.5` / `lyria-3-clip-preview`) for live generation |
 | `BACKEND_UNAVAILABLE`: Missing `GEMINI_API_KEY` or `GOOGLE_API_KEY` | `4` | No API key in env or credentials TOML | Set `GEMINI_API_KEY` / `GOOGLE_API_KEY`, or configure `~/.config/audio-build/credentials.toml` (or `AI_AUDIO_CREDENTIALS_FILE`) |
 | `BACKEND_RESPONSE_ERROR`: `ffmpeg MP3-to-WAV decode failed` or `Lyria backend returned no audio bytes` | `6` | Missing/broken `ffmpeg`, or transient empty response from `lyria-3.5` | Ensure `ffmpeg -version` succeeds on `PATH`; retry transient empty `generate-music` responses |
 | `CROSSFADE_ERROR`: `ffmpeg binary not found` or `Input duration must exceed 2x crossfade` | `8` | `ffmpeg` missing from `PATH`, corrupt WAV, or `--crossfade-ms` too large for clip length | Install `ffmpeg` or lower `--crossfade-ms` so `input_duration > 2 * crossfade_ms / 1000` |

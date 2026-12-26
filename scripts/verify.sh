@@ -27,9 +27,17 @@ if [ -x ".venv/bin/python" ]; then
 else
   PYTHON_BIN="${PYTHON:-$(command -v python3 2>/dev/null || command -v python 2>/dev/null || echo python3)}"
 fi
-PYTEST_BIN=$([ -x ".venv/bin/pytest" ] && echo ".venv/bin/pytest" || command -v pytest 2>/dev/null || echo "$PYTHON_BIN -m pytest")
-RUFF_BIN=$([ -x ".venv/bin/ruff" ] && echo ".venv/bin/ruff" || command -v ruff 2>/dev/null || echo "$PYTHON_BIN -m ruff")
-MYPY_BIN=$([ -x ".venv/bin/mypy" ] && echo ".venv/bin/mypy" || command -v mypy 2>/dev/null || echo "$PYTHON_BIN -m mypy")
+run_tool() {
+  local tool="$1"
+  shift
+  if [ -x ".venv/bin/$tool" ]; then
+    ".venv/bin/$tool" "$@"
+  elif command -v "$tool" >/dev/null 2>&1; then
+    "$tool" "$@"
+  else
+    "$PYTHON_BIN" -m "$tool" "$@"
+  fi
+}
 
 # Emit "stage<TAB>tier" pairs. Auto-discovers tests/<tier>/* and top-level tests/*.
 all_stages() {
@@ -52,28 +60,40 @@ all_stages() {
 }
 
 stage_tier() {
-  all_stages | awk -F'\t' -v s="$1" '$1==s{print $2; exit}'
+  all_stages | awk -F'\t' -v s="$1" '$1==s{print $2}'
 }
 
-cmd_for() {
-  local s="$1" m="${2:-}"
-  local tier="${s%%:*}" name="${s#*:}"
-  case "$s" in
-    lint)   echo "\"$RUFF_BIN\" check . && \"$MYPY_BIN\" src tests" ;;
-    unit)   echo "\"$PYTEST_BIN\" -q -rs tests/unit ${m:+-k \"$m\"}" ;;
-    *:*)
-      local target
-      target=$(ls "tests/$tier/$name".* "tests/$name".* 2>/dev/null | head -n1)
-      [ -n "$target" ] || return 1
-      echo "\"$PYTEST_BIN\" -q -rs \"$target\" ${m:+-k \"$m\"}" ;;
-    *)      return 1 ;;
+run_stage() {
+  local stage="$1" pattern="$2" target
+  local tier="${stage%%:*}" name="${stage#*:}"
+  case "$stage" in
+    lint) run_tool ruff check . && run_tool mypy src tests; return ;;
+    unit) target=tests/unit ;;
+    *)
+      target="tests/$tier/$name.py"
+      if [ "$tier" = integration ] && [ ! -f "$target" ]; then
+        target="tests/$name.py"
+      fi ;;
   esac
+  set -- -q -rs "$target"
+  if [ -n "$pattern" ]; then set -- "$@" -k "$pattern"; fi
+  run_tool pytest "$@"
+}
+
+xml_escape() {
+  local s="$1"
+  s="${s//&/&amp;}"
+  s="${s//</&lt;}"
+  s="${s//>/&gt;}"
+  s="${s//\"/&quot;}"
+  printf '%s' "$s"
 }
 
 line() {
   [ -f "$OUT/summary.tsv" ] || { echo "NORUN"; return; }
+  if [ ! -s "$OUT/summary.tsv" ]; then echo "FAIL 0/0 empty-summary"; return 1; fi
   local n p f secs
-  n=$(wc -l <"$OUT/summary.tsv"); f=$(grep -c $'\tFAIL\t' "$OUT/summary.tsv"); p=$((n-f))
+  n=$(awk 'END {print NR}' "$OUT/summary.tsv"); f=$(grep -c $'\tFAIL\t' "$OUT/summary.tsv" || true); p=$((n-f))
   secs=$(awk -F'\t' '{s+=$4} END{print s+0}' "$OUT/summary.tsv")
   if [ "$f" -eq 0 ]; then echo "PASS $p/$n ${secs}s"
   else echo "FAIL $f/$n: $(awk -F'\t' '$3=="FAIL"{printf "%s ",$1}' "$OUT/summary.tsv")-> $OUT/<stage>/fail.txt"; fi
@@ -98,16 +118,22 @@ write_reports() {
   } >"$OUT/report.md"
 
   local n f secs
-  n=$(wc -l <"$OUT/summary.tsv"); f=$(grep -c $'\tFAIL\t' "$OUT/summary.tsv")
+  n=$(awk 'END {print NR}' "$OUT/summary.tsv"); f=$(grep -c $'\tFAIL\t' "$OUT/summary.tsv" || true)
   secs=$(awk -F'\t' '{s+=$4} END{print s+0}' "$OUT/summary.tsv")
   {
     echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
     echo "<testsuites tests=\"$n\" failures=\"$f\" time=\"$secs\">"
     echo "  <testsuite name=\"verify\" tests=\"$n\" failures=\"$f\" time=\"$secs\">"
     while IFS=$'\t' read -r stg tr st sc; do
-      echo "    <testcase name=\"$stg\" classname=\"$tr\" time=\"$sc\">"
+      local esc_stg esc_tr
+      esc_stg=$(xml_escape "$stg")
+      esc_tr=$(xml_escape "$tr")
+      echo "    <testcase name=\"$esc_stg\" classname=\"$esc_tr\" time=\"$sc\">"
       if [ "$st" = "FAIL" ]; then
-        echo "      <failure message=\"stage $stg failed\"><![CDATA[$(cat "$OUT/${stg//:/_}/fail.txt" 2>/dev/null)]]></failure>"
+        local body
+        body=$(cat "$OUT/${stg//:/_}/fail.txt" 2>/dev/null || true)
+        body="${body//]]>/]]]]><![CDATA[>}"
+        echo "      <failure message=\"stage $esc_stg failed\"><![CDATA[$body]]></failure>"
       fi
       echo "    </testcase>"
     done <"$OUT/summary.tsv"
@@ -120,12 +146,17 @@ mode=full; stages=(); tiers_csv=""; match_pat=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --quick)  mode=tier; tiers_csv="lint,smoke,unit"; shift ;;
-    --tier)   mode=tier; tiers_csv="${2:-}"; shift 2 ;;
+    --tier|--match)
+              if [ $# -lt 2 ] || [[ "$2" == --* ]] || [ -z "$2" ]; then
+                echo "$1 requires a value" >&2; exit 2
+              fi
+              if [ "$1" = --tier ]; then mode=tier; tiers_csv="$2"
+              else match_pat="$2"; fi
+              shift 2 ;;
     --failed) mode=failed; shift ;;
     --list)   all_stages; exit 0 ;;
     --status) line; exit 0 ;;
     --report) [ -f "$OUT/report.md" ] && cat "$OUT/report.md" || line; exit 0 ;;
-    --match)  match_pat="${2:-}"; shift 2 ;;
     --only)   mode=only; shift
               while [ $# -gt 0 ] && [[ "$1" != --* ]]; do stages+=("$1"); shift; done ;;
     *)        sed -n '2,18p' "$0"; exit 2 ;;
@@ -144,15 +175,19 @@ esac
 
 [ ${#stages[@]} -eq 0 ] && { echo "no stages matched (try --list)"; exit 2; }
 
-new=$(mktemp)
+new=$(mktemp "$OUT/summary.XXXXXXXX") || exit 1
 for s in "${stages[@]}"; do
-  c=$(cmd_for "$s" "$match_pat") || { echo "unknown stage: $s (try --list)"; rm -f "$new"; exit 2; }
-  tr=$(stage_tier "$s"); [ -z "$tr" ] && tr="${s%%:*}"
+  tr=$(stage_tier "$s")
+  if [ "$s" = unit ]; then tr=unit; fi
+  if [ -z "$tr" ]; then
+    echo "unknown stage: $s (try --list)"; rm -f "$new"; exit 2
+  fi
   d="$OUT/${s//:/_}"; rm -rf "$d"; mkdir -p "$d"
   t0=$SECONDS
-  if bash -c "$c" >"$d/log" 2>&1; then st=PASS; else st=FAIL; fi
+  if run_stage "$s" "$match_pat" >"$d/log" 2>&1; then st=PASS; else st=FAIL; fi
   echo "$st" >"$d/status"
   if [ "$st" = FAIL ]; then
+    if [ "$s" = perf:test_pipeline_budgets ]; then tail -n 25 "$d/log" >&2; fi
     { grep -E '^(error|warning|FAIL|FAILED|E   )(\[|:| )|AssertionError|error:' "$d/log" || tail -n 25 "$d/log"; } \
       | awk '!seen[$0]++' | head -40 >"$d/fail.txt"
   fi

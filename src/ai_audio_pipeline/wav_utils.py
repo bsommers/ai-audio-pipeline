@@ -10,13 +10,15 @@ from ai_audio_pipeline.errors import BackendResponseError, StemSyncError
 from ai_audio_pipeline.models import StemSyncReport, WavMetadata
 
 MAX_PCM_BYTES = 200 * 1024 * 1024
+MAX_WAV_BYTES = MAX_PCM_BYTES + 1024 * 1024
+MAX_SAMPLE_RATE = 384000
 
 
 def _validate_pcm_params(sample_rate: int, channels: int, sample_width: int) -> None:
-    """Validate PCM audio parameters (16-bit mono/stereo with positive sample rate)."""
-    if sample_rate <= 0:
+    """Validate PCM audio parameters (16-bit mono/stereo with bounded positive sample rate)."""
+    if sample_rate <= 0 or sample_rate > MAX_SAMPLE_RATE:
         raise BackendResponseError(
-            f"Invalid sample_rate {sample_rate}: must be > 0",
+            f"Invalid sample_rate {sample_rate}: must be between 1 and {MAX_SAMPLE_RATE}",
             details={"sample_rate": sample_rate},
         )
     if channels not in (1, 2):
@@ -117,9 +119,22 @@ def inspect_wav_bytes(data: bytes, path: Path) -> WavMetadata:
 
 
 def inspect_wav(path: Path) -> WavMetadata:
-    """Read a WAV file from disk and validate its metadata."""
+    """Read a WAV file from disk with size cap and validate its metadata."""
     try:
+        st = path.stat()
+        if not path.is_file():
+            raise BackendResponseError(
+                f"WAV path is not a regular file: {path}",
+                details={"path": str(path)},
+            )
+        if st.st_size > MAX_WAV_BYTES:
+            raise BackendResponseError(
+                f"WAV file exceeds MAX_WAV_BYTES ({st.st_size} > {MAX_WAV_BYTES}): {path}",
+                details={"path": str(path), "size": st.st_size},
+            )
         data = path.read_bytes()
+    except BackendResponseError:
+        raise
     except OSError as exc:
         raise BackendResponseError(
             f"Cannot read WAV file {path}: {exc}",
@@ -163,11 +178,17 @@ def normalize_wav_frames(
             },
         )
 
+    frame_bytes = expected_channels * expected_sample_width
+    target_bytes = target_frames * frame_bytes
+    if target_bytes > MAX_PCM_BYTES:
+        raise BackendResponseError(
+            f"Normalized PCM payload exceeds MAX_PCM_BYTES ({target_bytes} > {MAX_PCM_BYTES})",
+            details={"target_bytes": target_bytes, "max_pcm_bytes": MAX_PCM_BYTES},
+        )
+
     with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
         pcm = wf.readframes(meta.frame_count)
 
-    frame_bytes = expected_channels * expected_sample_width
-    target_bytes = target_frames * frame_bytes
     if len(pcm) > target_bytes:
         pcm = pcm[:target_bytes]
     elif len(pcm) < target_bytes:
@@ -189,9 +210,14 @@ def verify_stem_sync(
     raise_on_mismatch: bool = True,
 ) -> StemSyncReport:
     """Verify sample-rate, stereo 16-bit format, and zero-frame drift across stems."""
-    stems: dict[str, WavMetadata] = {
-        name: inspect_wav(path) for name, path in stem_paths.items()
-    }
+    stems: dict[str, WavMetadata] = {}
+    for name, path in stem_paths.items():
+        if not path.exists():
+            raise StemSyncError(
+                f"Missing stem file for '{name}': {path}",
+                details={"layer": name, "path": str(path)},
+            )
+        stems[name] = inspect_wav(path)
 
     if expected_duration_seconds is not None:
         expected_frame_count = round(expected_duration_seconds * expected_sample_rate)

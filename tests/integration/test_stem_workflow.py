@@ -47,9 +47,12 @@ def _make_ctx(
     return ctx, active_backend
 
 
-async def test_tc04_export_stem_set_cyber_chase_30s_with_crossfade_and_godot_wiring(
-    tmp_path: Path,
+@pytest.mark.parametrize("fade_ms", [0, 100])
+async def test_tc04_export_stem_set_cyber_chase_30s_with_godot_wiring(
+    tmp_path: Path, fade_ms: int, request: pytest.FixtureRequest,
 ) -> None:
+    if fade_ms:
+        request.getfixturevalue("require_ffmpeg")
     _write_png(tmp_path / "assets/art/cyber_alley.png")
     mood_extractor = FakeMoodExtractor()
     ctx, backend = _make_ctx(mood_extractor=mood_extractor)
@@ -63,7 +66,7 @@ async def test_tc04_export_stem_set_cyber_chase_30s_with_crossfade_and_godot_wir
         layers=(StemLayer.DRUMS, StemLayer.BASS, StemLayer.MELODY),
         image_paths=[Path("assets/art/cyber_alley.png")],
         play_live=False,
-        crossfade_ms=100,
+        crossfade_ms=fade_ms,
         normalize_frames=True,
         wire_godot=True,
     )
@@ -81,7 +84,7 @@ async def test_tc04_export_stem_set_cyber_chase_30s_with_crossfade_and_godot_wir
         spec = STEM_LAYER_SPECS[layer]
         call = backend.calls[idx]
         assert call["bpm"] == 125
-        assert call["duration_seconds"] == pytest.approx(30.1)
+        assert call["duration_seconds"] == pytest.approx(30 + fade_ms / 1000)
         assert call["mute_drums"] is spec.mute_drums
         assert call["mute_bass"] is spec.mute_bass
         expected_prompt = (

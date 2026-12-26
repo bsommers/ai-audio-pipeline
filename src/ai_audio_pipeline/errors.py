@@ -5,25 +5,67 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterable
+from urllib.parse import quote
 
 _KEY_PATTERN = re.compile(r"AIza[0-9A-Za-z_-]{20,}")
+_QUERY_SECRET_PATTERN = re.compile(
+    r"([?&](?:key|api_key|access_token)=)[^&\s\"']+",
+    re.IGNORECASE,
+)
+_HEADER_KEY_PATTERN = re.compile(r"(x-goog-api-key:\s*)[^\s\"']+", re.IGNORECASE)
+_BEARER_PATTERN = re.compile(r"(Bearer\s+)[^\s\"']+", re.IGNORECASE)
+
+_REGISTERED_SECRETS: set[str] = set()
+
+
+def register_secret(secret: str) -> None:
+    """Register an in-process secret (e.g. loaded from credentials.toml) for redaction."""
+    cleaned = secret.strip()
+    if len(cleaned) >= 4:
+        _REGISTERED_SECRETS.add(cleaned)
 
 
 def redact_secrets(text: str, extra_secrets: Iterable[str] = ()) -> str:
-    """Strip Google/Gemini API keys and known secret tokens from error text."""
+    """Strip Google/Gemini API keys, auth headers/params, and known secrets from text."""
     result = _KEY_PATTERN.sub("***REDACTED***", text)
-    candidates: list[str] = []
+    result = _QUERY_SECRET_PATTERN.sub(r"\1***REDACTED***", result)
+    result = _HEADER_KEY_PATTERN.sub(r"\1***REDACTED***", result)
+    result = _BEARER_PATTERN.sub(r"\1***REDACTED***", result)
+
+    candidates: list[str] = list(_REGISTERED_SECRETS)
     for env_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
-        val = os.environ.get(env_name, "")
+        val = os.environ.get(env_name, "").strip()
         if val:
             candidates.append(val)
     for item in extra_secrets:
-        if item:
-            candidates.append(item)
-    for secret in sorted(set(candidates), key=len, reverse=True):
+        cleaned = item.strip()
+        if cleaned:
+            candidates.append(cleaned)
+
+    expanded: set[str] = set()
+    for secret in candidates:
         if len(secret) >= 4:
-            result = result.replace(secret, "***REDACTED***")
+            expanded.add(secret)
+            encoded = quote(secret, safe="")
+            if len(encoded) >= 4:
+                expanded.add(encoded)
+
+    for secret in sorted(expanded, key=len, reverse=True):
+        result = result.replace(secret, "***REDACTED***")
     return result
+
+
+def _redact_value(value: object, extra_secrets: Iterable[str] = ()) -> object:
+    """Recursively redact secrets inside error detail containers."""
+    if isinstance(value, str):
+        return redact_secrets(value, extra_secrets)
+    if isinstance(value, dict):
+        return {k: _redact_value(v, extra_secrets) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_value(v, extra_secrets) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_redact_value(v, extra_secrets) for v in value)
+    return value
 
 
 class AudioPipelineError(Exception):
@@ -35,7 +77,9 @@ class AudioPipelineError(Exception):
         safe_msg = redact_secrets(message)
         super().__init__(safe_msg)
         self.message = safe_msg
-        self.details: dict[str, object] = dict(details) if details else {}
+        raw_details = dict(details) if details else {}
+        redacted = _redact_value(raw_details)
+        self.details: dict[str, object] = redacted if isinstance(redacted, dict) else {}
 
 
 class ValidationError(AudioPipelineError):

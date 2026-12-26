@@ -1,0 +1,15 @@
+name: Feature or prototype
+description: Propose a focused improvement or a small experiment.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Who needs this and what are they trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Smallest useful change and how to test it
+    validations:
+      required: true

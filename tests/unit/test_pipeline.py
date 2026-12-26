@@ -262,6 +262,7 @@ async def test_generate_music_overwrite_refusal_and_override(tmp_path: Path) -> 
     assert backend.call_count == 2
 
 
+@pytest.mark.usefixtures("require_ffmpeg")
 async def test_generate_music_with_wav_crossfade(tmp_path: Path) -> None:
     ctx, backend, _ = _make_fake_ctx()
     req = GenerateMusicRequest(
@@ -305,6 +306,7 @@ async def test_generate_music_corrupt_wav_raises_backend_response_error(tmp_path
     assert not (tmp_path / "assets/audio/music/bgm_broken_track_full.wav").exists()
 
 
+@pytest.mark.usefixtures("require_ffmpeg")
 async def test_stream_realtime_music_with_play_live_and_crossfade(tmp_path: Path) -> None:
     ctx, backend, player = _make_fake_ctx()
     req = StreamRealtimeRequest(
@@ -333,9 +335,9 @@ async def test_stream_realtime_music_with_play_live_and_crossfade(tmp_path: Path
     assert "edit/loop_mode=1" in res.import_file.read_text(encoding="utf-8")
 
 
-async def test_dispatcher_routes_utility_and_godot_commands(tmp_path: Path) -> None:
+@pytest.mark.usefixtures("require_ffmpeg")
+async def test_dispatcher_routes_crossfade(tmp_path: Path) -> None:
     ctx, _, _ = _make_fake_ctx()
-    # 1. CrossfadeLoopRequest
     stem_res = await dispatch(
         StreamRealtimeRequest(
             project_root=tmp_path,
@@ -359,7 +361,21 @@ async def test_dispatcher_routes_utility_and_godot_commands(tmp_path: Path) -> N
     )
     assert xf_res.wav.frame_count == 72000
 
-    # 2. VerifyStemSyncRequest
+
+async def test_dispatcher_routes_utility_and_godot_commands(tmp_path: Path) -> None:
+    ctx, _, _ = _make_fake_ctx()
+    stem_res = await dispatch(
+        StreamRealtimeRequest(
+            project_root=tmp_path,
+            track_id="cave",
+            layer=StemLayer.MELODY,
+            prompt="cave chimes",
+            bpm=90,
+            duration_seconds=2.0,
+            configure_godot_import=False,
+        ),
+        ctx=ctx,
+    )
     sync_res = await dispatch(
         VerifyStemSyncRequest(
             project_root=tmp_path,
@@ -371,11 +387,10 @@ async def test_dispatcher_routes_utility_and_godot_commands(tmp_path: Path) -> N
     )
     assert sync_res.in_sync is True
 
-    # 3. GodotImportRequest, EnsureMusicBusRequest, WireGodotProjectRequest, ExportAgentRulesRequest
     imp_res = await dispatch(
         GodotImportRequest(
             project_root=tmp_path,
-            audio_path=xf_res.output_path,
+            audio_path=stem_res.output_path,
             loop_enabled=True,
         ),
         ctx=ctx,
@@ -415,9 +430,8 @@ def test_audio_format_enum_usage_check() -> None:
     assert AudioFormat.WAV.value == "wav"
 
 
-async def test_generate_music_decodes_mp3_payload_to_wav(tmp_path: Path) -> None:
+def test_mp3_detection_and_empty_payload() -> None:
     from ai_audio_pipeline.audio_fx import decode_mp3_to_wav_bytes, is_mp3_bytes
-    from ai_audio_pipeline.wav_utils import pcm_to_wav_bytes
 
     assert is_mp3_bytes(b"ID3\x03\x00") is True
     assert is_mp3_bytes(b"\xff\xfb\x90\x00") is True
@@ -426,6 +440,12 @@ async def test_generate_music_decodes_mp3_payload_to_wav(tmp_path: Path) -> None
 
     with pytest.raises(BackendResponseError, match="empty MP3"):
         decode_mp3_to_wav_bytes(b"")
+
+
+@pytest.mark.usefixtures("require_ffmpeg")
+async def test_generate_music_decodes_mp3_payload_to_wav(tmp_path: Path) -> None:
+    from ai_audio_pipeline.audio_fx import is_mp3_bytes
+    from ai_audio_pipeline.wav_utils import pcm_to_wav_bytes
 
     src_wav = tmp_path / "src.wav"
     src_mp3 = tmp_path / "src.mp3"

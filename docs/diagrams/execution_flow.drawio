@@ -50,7 +50,7 @@
         <mxCell id="s3" value="MoodExtractor (optional)&#10;extract_mood(image_paths)&#10;-&gt; mood_descriptor" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="550" y="440" width="210" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="s4" value="LyriaBackend.stream_realtime_pcm&#10;Offline: FakeLyriaBackend (--fake)&#10;Live: models/lyria-realtime-exp RETIRED 2026-12-15&#10;(raises BackendUnavailableError)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;dashed=1;dashPattern=6 4;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+        <mxCell id="s4" value="LyriaBackend.stream_realtime_pcm&#10;Live: lyria-4 (v1beta Interactions API)&#10;Offline: FakeLyriaBackend (--fake)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="810" y="435" width="330" height="80" as="geometry" />
         </mxCell>
         <mxCell id="s5" value="Per-Layer Staging (TemporaryDirectory)&#10;pcm_to_wav_bytes (48kHz, 2ch, 16-bit)&#10;optional play_live + crossfade_wav_loop&#10;normalize_wav_frames (target_frames)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="1">

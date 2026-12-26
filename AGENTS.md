@@ -1,31 +1,27 @@
 # AGENTS.md
 
-## Engineering skills
-This repo uses `swe-skills-2` (`~/.agents/skills` / `.agents/skills`, 85 skills). Start with `using-swe-skills` (`/eng <task>`) to pick 1–3 relevant skills (`planning-with-contracts`, `designing-exhaustive-test-cases`, `layered-verification-gates`, `running-agents-in-cvm`, `using-local-tool-registry`).
+> **Bootstrap first.** Before using Game Factory tools in any game, read the [Game Factory Handbook](https://github.com/bilGameForge/game-factory-handbook#readme) and its [agent instructions](https://github.com/bilGameForge/game-factory-handbook/blob/main/AGENTS.md). Use its catalog to select tools, then follow the local setup instructions.
 
-## Local Tool Registry & `build-tooling` Discovery
-Always discover existing local VMs, sandboxes, and cross-platform build tooling before writing throwaway harnesses:
+<!-- game-skills:start -->
+## Game skills: everything stays coordinated
+
+This applies to people and AI agents alike. Skills for this game factory live in [game-skills](https://github.com/bilGameForge/game-skills). Planned skill: `godot-adaptive-music`.
+
+When you change a command, flag, format, paid behaviour or workflow here, update the skills that describe it in [game-skills](https://github.com/bilGameForge/game-skills) and this repo's [handbook](https://github.com/bilGameForge/game-factory-handbook) page in the same working session. If you cannot, write "game-skills update needed" or "Handbook update needed" in your pull request or checkpoint.
+
+Check the [skill catalog](https://github.com/bilGameForge/game-skills/blob/HEAD/docs/CATALOG.md) before writing a new skill. New game skills go in game-skills, not here.
+<!-- game-skills:end -->
+
+## Fresh checkout
+
+Install uv and FFmpeg. From the repository root run:
 
 ```bash
-# Local tool registry (swe-skills-2)
-python3 ~/src/swe-skills-2/scripts/tool-registry.py recommend --task "<task>"
-python3 ~/src/swe-skills-2/scripts/tool-registry.py show cvm
-python3 ~/src/swe-skills-2/scripts/tool-registry.py show build-tooling
-python3 ~/src/swe-skills-2/scripts/tool-registry.py update
-
-# Cross-platform build host & checkout locator
-build-tooling probe
-build-tooling targets
-build-tooling where cvm          # fallback: ~/src/tools/build-tooling/bin/build-tooling
+uv sync --locked --extra dev --python 3.13
+scripts/verify.sh --quick
 ```
-- `build-tooling` checkout: `~/src/tools/build-tooling` (`git@github.com:bsommers/build-tooling.git`, `https://github.com/bsommers/build-tooling`)
 
-## `cvm` Sandbox Runner (Local & Remote)
-- **Local checkout:** `~/src/ai/projects/cvm` (entrypoint: `~/src/ai/projects/cvm/cvm`)
-- **Remote:** `git@github.com:bsommers/cvm.git` (`https://github.com/bsommers/cvm`)
-- **If missing locally:** `git clone git@github.com:bsommers/cvm.git ~/src/ai/projects/cvm`
-- **Refresh only when clean:** check `git -C ~/src/ai/projects/cvm status -sb` before `pull --ff-only`.
-- **Headless sandbox runs:** follow `running-agents-in-cvm` — pass `--dir <project> --out <new-dir> --network <policy>` (and `--budget` for Claude); never point `--out` at the source tree or expose secrets.
+Use the fake provider for development. Local checks need no API key. The external swe-skills checkout, tool registry, build-tooling and cvm are optional. Use them when available for cross-platform work. Keep credentials out of sandbox inputs and request approval before paid runs.
 
 ## Credentials & Security
 - Live Google GenAI/Lyria keys resolve lazily from `GEMINI_API_KEY` / `GOOGLE_API_KEY` env vars, then `AI_AUDIO_CREDENTIALS_FILE`, `$XDG_CONFIG_HOME/audio-build/credentials.toml`, or `~/.config/audio-build/credentials.toml`.
@@ -46,12 +42,16 @@ scripts/verify.sh
 .venv/bin/mypy src tests
 ```
 
+## Keep the Game Factory Handbook current
+
+This repo is part of the Game Factory ecosystem, documented in the [Game Factory Handbook](https://github.com/bilGameForge/game-factory-handbook). When you change this repo's **purpose, CLI or entry points, status (for example released, published, renamed, made private), or its integration with other ecosystem repos**, update this repo's page in the handbook (`handbook/02-repos/<repo-id>.md`) and its entry in `catalog/repos.json`, in the same working session, and note it in your checkpoint. If you cannot edit the handbook from here, write the needed change in your checkpoint or hand-off under "Handbook update needed" so the orchestrator applies it. New repos: add a catalog entry, a page, and the README backlink (see the handbook's `docs/BACKLINK.md`). Never put secrets, build-host names or home-directory paths in handbook pages.
 
 <!-- game-factory-handbook:start -->
 ## Game toolchain
 
-Use the [handbook bootstrap](https://github.com/bsommers/game-factory-handbook/tree/HEAD/bootstrap) to find related tools.
-From the workspace containing both checkouts, run
+Use the [handbook bootstrap](https://github.com/bilGameForge/game-factory-handbook/tree/docs/game-bootstrap/bootstrap) to find related tools.
+With Node 20+ and the handbook’s `docs/game-bootstrap` branch, run this from the parent of both checkouts.
+
 `node game-factory-handbook/scripts/bootstrap.mjs status --repo ai-audio-pipeline`.
 Run the commands below inside `ai-audio-pipeline`. Preserve local project instructions.
 
@@ -65,5 +65,5 @@ Use Python 3.11+ and follow this checkout's installation instructions. Inspect t
 
 Read [the Godot guide](docs/godot-integration.md) before wiring a project created by `game-factory`. Use `verify-sync` to check stem alignment and `crossfade-loop` with FFmpeg to smooth WAV loops. Plan separate sound effects in `audio-build-subsys`.
 
-Agents should use a scratch project for fake exports. They can write audio, imports and project configuration even with `--fake`. Review changes before integrating them. Live stem export and realtime streaming are disabled in this version.
+Agents should use a scratch project for fake exports. They can write audio, imports and project configuration even with `--fake`. Review changes before integrating them. Obtain budget approval before enabling a live provider.
 <!-- game-factory-handbook:end -->

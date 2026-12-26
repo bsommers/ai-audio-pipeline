@@ -8,8 +8,21 @@ Complete operational reference for installing, authenticating, invoking, and aut
 |---|---|---|
 | Python | `>=3.11` | Verified on Python 3.13 via `uv` |
 | `uv` | Current CLI | Virtualenv & editable dependency install |
-| `ffmpeg` | On `PATH` | Required for `lyria-3.5` MP3-to-WAV decode (`decode_mp3_to_wav_bytes`) and `crossfade-loop` / `--crossfade-ms` |
+| `ffmpeg` | On `PATH` or in a standard macOS Homebrew location | Required for `lyria-3.5` MP3-to-WAV decode (`decode_mp3_to_wav_bytes`) and `crossfade-loop` / `--crossfade-ms` |
 | Google GenAI API Key | Optional (live mode only) | Not required when running with `--fake` or `AI_AUDIO_BACKEND=fake` |
+
+## macOS setup
+
+With Homebrew installed, run `brew install uv ffmpeg` and check `ffmpeg -version`.
+The CLI and MCP server prefer the first `ffmpeg` on `PATH`. Desktop apps may start
+with a shorter search path, so on macOS the runner also checks `/opt/homebrew/bin`
+and `/usr/local/bin`, in that order. For a custom installation, add its bin directory
+to the MCP client's environment. Use the absolute path to `.venv/bin/lyria-mcp`
+as the server command.
+
+The fake backend can export stems without FFmpeg when the crossfade is zero.
+Tests that invoke FFmpeg skip when it is missing. Run `.venv/bin/pytest -q -rs`
+to see skips and install FFmpeg for full coverage.
 
 ## Installation
 
@@ -54,12 +67,12 @@ gemini_api_key = "AIza..."
 > [!IMPORTANT]
 > Only keys named `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `gemini_api_key`, or `google_api_key` (top-level or under `[gemini]` / `[google]`) are read from TOML. If no key is found, `BackendUnavailableError` (`BACKEND_UNAVAILABLE`, exit code `4`) is raised.
 
-## Realtime Backend Status
+## Stem & Batch Backend Status
 
-> [!WARNING]
-> Google retired `models/lyria-realtime-exp` (`BidiGenerateMusic` / `client.aio.live.music.connect`) on **2026-12-15**. Live `stream-realtime` and live `export-stems` are disabled in [`GoogleGenAILyriaBackend.stream_realtime_pcm`](../src/ai_audio_pipeline/backends/google_genai.py) and immediately raise `BackendUnavailableError` (exit code `4`). Use `--fake` or `AI_AUDIO_BACKEND=fake` for offline stem workflows and tests.
+> [!NOTE]
+> Google retired `models/lyria-realtime-exp` (`BidiGenerateMusic` / `client.aio.live.music.connect`) on **2026-12-15**. [`GoogleGenAILyriaBackend.stream_realtime_pcm`](../src/ai_audio_pipeline/backends/google_genai.py) and `export-stems` now route to **`lyria-4`** via the `v1beta` Interactions API (`client.aio.interactions.create`), decoding/resampling outputs to 48 kHz 16-bit stereo PCM (with `models/lyria-realtime-exp` kept as a legacy alias). Use `--fake` or `AI_AUDIO_BACKEND=fake` for offline stem workflows and tests.
 
-Batch generation via `generate-music` (`lyria-3.5` and `lyria-3-clip-preview`) runs on `v1alpha` via `client.aio.models.generate_content(..., config=GenerateContentConfig(response_modalities=["AUDIO"]))`. Because `lyria-3.5` returns `audio/mpeg` (`ID3...`), `generate_music` automatically decodes MP3 bytes to 44.1 kHz 16-bit stereo PCM WAV via FFmpeg when `audio_format="wav"`.
+Batch generation via `generate-music` supports `lyria-4` (`v1beta` Interactions API, `wav`/`mp3`, 48 kHz; images converted via `MoodExtractor`) plus `lyria-3.5` and `lyria-3-clip-preview` (`v1alpha` `generate_content`). Because `lyria-3.5` returns `audio/mpeg` (`ID3...`), `generate_music` automatically decodes MP3 bytes to 44.1 kHz 16-bit stereo PCM WAV via FFmpeg when `audio_format="wav"`.
 
 ---
 
@@ -90,7 +103,7 @@ Generate a `bgm`, `loop`, or `stinger` audio track and optionally write its Godo
 | `--prompt` | String | *required* | `1..4000` characters |
 | `--name` | String | *required* | `^[a-z][a-z0-9_]{0,63}$` |
 | `--kind` | `bgm`, `loop`, `stinger` | `bgm` | Determines output directory & `.import` loop (`false` only for `stinger`) |
-| `--model` | `lyria-3.5`, `lyria-3-clip-preview` | `lyria-3.5` | See routing rules below |
+| `--model` | `lyria-3.5`, `lyria-3-clip-preview`, `lyria-4` | `lyria-3.5` | See routing rules below |
 | `--audio-format` | `wav`, `mp3` | `wav` | See routing rules below |
 | `--duration-seconds` | Float | `30.0` | `1.0..300.0`; `<=30.0` required for `lyria-3-clip-preview` |
 | `--image-path` | Path (repeatable) | `[]` | Up to 10 images in `project_root` (`.png`, `.jpg`, `.jpeg`, `.webp`; `<=20 MiB` each) |
@@ -99,6 +112,7 @@ Generate a `bgm`, `loop`, or `stinger` audio track and optionally write its Godo
 | `--overwrite` | Flag | `False` | Allow overwriting existing output file |
 
 **Model & Output Routing Rules:**
+- `lyria-4`: `v1beta` Interactions API; accepts `--audio-format wav|mp3`, `--kind bgm|loop|stinger`, `--duration-seconds <= 300.0` (`--image-path` routed via `MoodExtractor`).
 - `lyria-3.5`: requires `--audio-format wav` and `--kind` in `("bgm", "stinger")`.
 - `lyria-3-clip-preview`: requires `--audio-format mp3`, `--kind loop`, and `--duration-seconds <= 30.0`.
 - Output paths:
@@ -108,7 +122,7 @@ Generate a `bgm`, `loop`, or `stinger` audio track and optionally write its Godo
 
 ### 2. `ai-audio stream-realtime`
 
-Stream a single 48 kHz 16-bit stereo stem WAV into `assets/audio/stems/<track_id>/<track_id>_<layer>.wav`. **Live backend disabled; requires `--fake` or `AI_AUDIO_BACKEND=fake`.**
+Generate a single 48 kHz 16-bit stereo stem WAV into `assets/audio/stems/<track_id>/<track_id>_<layer>.wav` via `lyria-4` (`v1beta` Interactions API) or offline `--fake` / `AI_AUDIO_BACKEND=fake`.
 
 | Flag | Type / Choices | Default | Constraints / Notes |
 |---|---|---|---|
@@ -127,7 +141,7 @@ Stream a single 48 kHz 16-bit stereo stem WAV into `assets/audio/stems/<track_id
 
 ### 3. `ai-audio export-stems`
 
-Export frame-locked interactive stems atomically via temp staging, verify sync, and optionally wire Godot 4. **Live backend disabled; requires `--fake` or `AI_AUDIO_BACKEND=fake`.**
+Export frame-locked interactive stems atomically via temp staging (`lyria-4` on `v1beta` or `--fake`), verify sync, and optionally wire Godot 4.
 
 | Flag | Type / Choices | Default | Constraints / Notes |
 |---|---|---|---|

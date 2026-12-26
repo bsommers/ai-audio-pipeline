@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/bilGameForge/ai-audio-pipeline/security/advisories/new
+    about: Send sensitive reports directly to maintainers.

@@ -208,9 +208,9 @@ async def test_google_genai_missing_api_key(
             timeout_seconds=5.0,
         )
 
-    with pytest.raises(BackendUnavailableError, match="disabled"):
+    with pytest.raises(BackendUnavailableError):
         await backend.stream_realtime_pcm(
-            model="models/lyria-realtime-exp",
+            model="lyria-4",
             prompt="ambient",
             bpm=110,
             duration_seconds=2.0,
@@ -306,34 +306,165 @@ async def test_google_genai_generate_music_success_and_timeout(
         )
 
 
-async def test_google_genai_realtime_stream_disabled(
+async def test_google_genai_lyria4_stream_and_generate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("GEMINI_API_KEY", "AIzaSyTestKey12345678901234567890")
-    connect_called = False
+    import base64
 
-    class FakeLiveMusic:
-        def connect(self, *, model: str) -> object:
-            nonlocal connect_called
-            connect_called = True
-            raise AssertionError(f"should not connect to retired model {model}")
+    from ai_audio_pipeline.wav_utils import pcm_to_wav_bytes
 
-    class FakeClient:
-        aio = SimpleNamespace(live=SimpleNamespace(music=FakeLiveMusic()))
+    fake_key = "AIzaSyTestKey12345678901234567890"
+    monkeypatch.setenv("GEMINI_API_KEY", fake_key)
+    client_versions: list[str | None] = []
+    prompts_seen: list[str] = []
+    closed_count = 0
 
-    backend = GoogleGenAILyriaBackend(client_factory=lambda _key: FakeClient())
+    pcm_2s = b"\x01\x00\x02\x00" * (48000 * 2)
+    wav_2s = pcm_to_wav_bytes(pcm_2s, sample_rate=48000, channels=2, sample_width=2)
+    wav_b64 = base64.b64encode(wav_2s).decode("ascii")
+
+    class FakeInteractions:
+        async def create(self, **kwargs: object) -> object:
+            prompts_seen.append(str(kwargs.get("input", "")))
+            assert kwargs.get("model") == "lyria-4"
+            assert kwargs.get("store") is False
+            return SimpleNamespace(
+                output_audio=SimpleNamespace(data=wav_b64, mime_type="audio/wav")
+            )
+
+    class FakeAio:
+        interactions = FakeInteractions()
+
+        async def aclose(self) -> None:
+            nonlocal closed_count
+            closed_count += 1
+
+    def fake_client_cls(*, api_key: str, http_options: dict[str, str] | None = None) -> object:
+        assert api_key == fake_key
+        client_versions.append(http_options.get("api_version") if http_options else None)
+        return SimpleNamespace(aio=FakeAio())
+
+    monkeypatch.setattr("google.genai.Client", fake_client_cls)
+    backend = GoogleGenAILyriaBackend()
     assert MAX_PCM_BYTES == 200 * 1024 * 1024
-    with pytest.raises(BackendUnavailableError, match="retired"):
-        await backend.stream_realtime_pcm(
-            model="models/lyria-realtime-exp",
-            prompt="driving synth",
-            bpm=130,
+
+    # Legacy alias maps to lyria-4 and truncates 2s WAV fast-path to 1s target PCM
+    pcm_out = await backend.stream_realtime_pcm(
+        model="models/lyria-realtime-exp",
+        prompt="driving synth",
+        bpm=130,
+        duration_seconds=1.0,
+        mute_drums=True,
+        mute_bass=False,
+        timeout_seconds=5.0,
+    )
+    assert len(pcm_out) == 48000 * 4
+    assert pcm_out == pcm_2s[: 48000 * 4]
+    assert "130 BPM" in prompts_seen[0]
+    assert "no drums or percussion" in prompts_seen[0]
+    assert "no bassline" not in prompts_seen[0]
+
+    # generate_music_bytes with lyria-4 uses v1beta Interactions API
+    raw_music = await backend.generate_music_bytes(
+        model="lyria-4",
+        prompt="boss theme",
+        audio_format="wav",
+        duration_seconds=2.0,
+        image_paths=[],
+        timeout_seconds=5.0,
+    )
+    assert raw_music == wav_2s
+    assert "target duration: 2.0 seconds" in prompts_seen[1]
+    assert client_versions == ["v1beta", "v1beta"]
+    assert closed_count == 2
+
+    # Empty output_audio raises BackendResponseError
+    class EmptyInteractions:
+        async def create(self, **kwargs: object) -> object:
+            return SimpleNamespace(output_audio=None)
+
+    empty_backend = GoogleGenAILyriaBackend(
+        client_factory=lambda _k: SimpleNamespace(
+            aio=SimpleNamespace(interactions=EmptyInteractions())
+        )
+    )
+    with pytest.raises(BackendResponseError, match="no output_audio"):
+        await empty_backend.stream_realtime_pcm(
+            model="lyria-4",
+            prompt="p",
+            bpm=120,
             duration_seconds=1.0,
-            mute_drums=True,
+            mute_drums=False,
+            mute_bass=True,
+            timeout_seconds=5.0,
+        )
+
+    # Timeout raises BackendTimeoutError with no leaked cause
+    class SlowInteractions:
+        async def create(self, **kwargs: object) -> object:
+            await asyncio.sleep(1.0)
+            return None
+
+    slow_backend = GoogleGenAILyriaBackend(
+        client_factory=lambda _k: SimpleNamespace(
+            aio=SimpleNamespace(interactions=SlowInteractions())
+        )
+    )
+    with pytest.raises(BackendTimeoutError) as timeout_exc:
+        await slow_backend.generate_music_bytes(
+            model="lyria-4",
+            prompt="p",
+            audio_format="wav",
+            duration_seconds=1.0,
+            image_paths=[],
+            timeout_seconds=0.05,
+        )
+    assert timeout_exc.value.__cause__ is None
+
+    # Invalid base64 raises BackendResponseError
+    class BadB64Interactions:
+        async def create(self, **kwargs: object) -> object:
+            return SimpleNamespace(
+                output_audio=SimpleNamespace(data="!!!not-base64!!!", mime_type="audio/wav")
+            )
+
+    bad_backend = GoogleGenAILyriaBackend(
+        client_factory=lambda _k: SimpleNamespace(
+            aio=SimpleNamespace(interactions=BadB64Interactions())
+        )
+    )
+    with pytest.raises(BackendResponseError, match="base64"):
+        await bad_backend.generate_music_bytes(
+            model="lyria-4",
+            prompt="p",
+            audio_format="wav",
+            duration_seconds=1.0,
+            image_paths=[],
+            timeout_seconds=5.0,
+        )
+
+    # SDK error redacts secret and strips __cause__
+    class ErrorInteractions:
+        async def create(self, **kwargs: object) -> object:
+            raise RuntimeError(f"boom Bearer {fake_key}")
+
+    err_backend = GoogleGenAILyriaBackend(
+        client_factory=lambda _k: SimpleNamespace(
+            aio=SimpleNamespace(interactions=ErrorInteractions())
+        )
+    )
+    with pytest.raises(BackendResponseError) as err_exc:
+        await err_backend.stream_realtime_pcm(
+            model="lyria-4",
+            prompt="p",
+            bpm=120,
+            duration_seconds=1.0,
+            mute_drums=False,
             mute_bass=False,
             timeout_seconds=5.0,
         )
-    assert connect_called is False
+    assert fake_key not in err_exc.value.message
+    assert err_exc.value.__cause__ is None
 
 
 async def test_fake_mood_extractor_sorted_filenames_no_path_leak(tmp_path: Path) -> None:

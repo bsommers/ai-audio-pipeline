@@ -45,9 +45,9 @@ PANEL 1: SYSTEM ARCHITECTURE
              |                                             |
              v                                             v
 +-----------------------------------------+   +----------------------------------------------------+
-| ACTIVE: Google GenAI v1alpha            |   | RETIRED / DISABLED (2026-12-15)                    |
-| * lyria-3.5 (BGM/Stinger WAV)           |   | * models/lyria-realtime-exp (BidiGenerateMusic)    |
-| * lyria-3-clip-preview (Loop MP3 <=30s) |   | * Raises BackendUnavailableError in live backend   |
+| ACTIVE: Google GenAI v1alpha            |   | ACTIVE: Google GenAI v1beta (Interactions API)     |
+| * lyria-3.5 (BGM/Stinger WAV)           |   | * lyria-4 (48 kHz WAV/MP3 tracks & isolated stems) |
+| * lyria-3-clip-preview (Loop MP3 <=30s) |   | * Replaces retired models/lyria-realtime-exp       |
 +-----------------------------------------+   | * Offline stems work via --fake / FakeLyriaBackend |
                                               +----------------------------------------------------+
 
@@ -60,7 +60,7 @@ PANEL 2: GENERATE / STEM FLOW
   validate_identifier + validate_music_routing + validate_image_paths + _ensure_can_write
        |
        v
-  LyriaBackend.generate_music_bytes (lyria-3.5 or lyria-3-clip-preview on v1alpha)
+  LyriaBackend.generate_music_bytes (lyria-4 v1beta | lyria-3.5 / 3-clip v1alpha)
        |
        +---> [if audio_format == "wav" and is_mp3_bytes] ---> decode_mp3_to_wav_bytes (FFmpeg)
        |
@@ -77,7 +77,7 @@ PANEL 2: GENERATE / STEM FLOW
        |
        v
   TempDir staging loop (per layer in drums, bass, melody, ambient):
-       |  stream_realtime_pcm (FakeLyriaBackend offline | live retired -> BackendUnavailableError)
+       |  stream_realtime_pcm (lyria-4 v1beta | FakeLyriaBackend offline)
        |  -> pcm_to_wav_bytes (48kHz, 2ch, 16-bit) -> [optional play_live]
        |  -> _process_wav_bytes -> [if normalize_frames] normalize_wav_frames -> staged .wav
        v

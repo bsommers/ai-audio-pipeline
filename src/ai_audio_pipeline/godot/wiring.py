@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from ai_audio_pipeline.errors import GodotIntegrationError, ValidationError
 from ai_audio_pipeline.godot.bus_layout import ensure_music_bus
 from ai_audio_pipeline.godot.importer import configure_godot_import
 from ai_audio_pipeline.godot.templates import render_audio_manager_gd
@@ -15,57 +16,77 @@ from ai_audio_pipeline.models import (
     WireGodotProjectRequest,
     WireGodotProjectResult,
 )
-from ai_audio_pipeline.paths import atomic_write_text, resolve_project_path, validate_identifier
+from ai_audio_pipeline.paths import (
+    atomic_write_text,
+    file_lock,
+    read_bounded_file_bytes,
+    resolve_project_path,
+    validate_identifier,
+)
 
 _SECTION_RE = re.compile(r"^\[([^\]]+)\]\s*$")
 _AUTOLOAD_ENTRY = 'AudioManager="*res://autoload/audio_manager.gd"'
 _AUTOLOAD_KEY_RE = re.compile(r"^AudioManager\s*=")
+_MAX_PROJECT_GODOT_BYTES = 1024 * 1024
 
 
-def _ensure_project_autoload(project_godot_path: Path) -> bool:
+def _ensure_project_autoload(project_godot_path: Path, *, overwrite_manager: bool = False) -> bool:
     """Non-destructively ensure AudioManager autoload in project.godot if file exists."""
-    if not project_godot_path.exists():
-        return False
+    lock_path = project_godot_path.parent / f".{project_godot_path.name}.lock"
+    with file_lock(lock_path):
+        if not project_godot_path.exists():
+            return False
 
-    existing_text = project_godot_path.read_text(encoding="utf-8")
-    lines = existing_text.splitlines()
+        try:
+            raw_bytes = read_bounded_file_bytes(
+                project_godot_path, _MAX_PROJECT_GODOT_BYTES, field="project_godot"
+            )
+            existing_text = raw_bytes.decode("utf-8")
+        except (ValidationError, UnicodeDecodeError, OSError) as exc:
+            raise GodotIntegrationError(
+                f"Failed to read project.godot: {exc}",
+                details={"path": str(project_godot_path)},
+            ) from exc
+        lines = existing_text.splitlines()
 
-    autoload_start: int | None = None
-    autoload_end = len(lines)
-    for idx, line in enumerate(lines):
-        sec_match = _SECTION_RE.fullmatch(line.strip())
-        if sec_match:
-            if sec_match.group(1) == "autoload":
-                autoload_start = idx
-            elif autoload_start is not None:
-                autoload_end = idx
-                break
+        autoload_start: int | None = None
+        autoload_end = len(lines)
+        for idx, line in enumerate(lines):
+            sec_match = _SECTION_RE.fullmatch(line.strip())
+            if sec_match:
+                if sec_match.group(1) == "autoload":
+                    autoload_start = idx
+                elif autoload_start is not None:
+                    autoload_end = idx
+                    break
 
-    if autoload_start is None:
-        trimmed = list(lines)
-        while trimmed and not trimmed[-1].strip():
-            trimmed.pop()
-        if trimmed:
-            trimmed.append("")
-        trimmed.extend(["[autoload]", "", _AUTOLOAD_ENTRY])
-        atomic_write_text(project_godot_path, "\n".join(trimmed) + "\n")
-        return True
-
-    for idx in range(autoload_start + 1, autoload_end):
-        stripped = lines[idx].strip()
-        if _AUTOLOAD_KEY_RE.match(stripped):
-            if stripped == _AUTOLOAD_ENTRY:
-                return True
-            updated_lines = [*lines[:idx], _AUTOLOAD_ENTRY, *lines[idx + 1 :]]
-            atomic_write_text(project_godot_path, "\n".join(updated_lines) + "\n")
+        if autoload_start is None:
+            trimmed = list(lines)
+            while trimmed and not trimmed[-1].strip():
+                trimmed.pop()
+            if trimmed:
+                trimmed.append("")
+            trimmed.extend(["[autoload]", "", _AUTOLOAD_ENTRY])
+            atomic_write_text(project_godot_path, "\n".join(trimmed) + "\n")
             return True
 
-    insert_at = autoload_end
-    while insert_at > autoload_start + 1 and not lines[insert_at - 1].strip():
-        insert_at -= 1
-    updated_lines = [*lines[:insert_at], _AUTOLOAD_ENTRY, *lines[insert_at:]]
-    atomic_write_text(project_godot_path, "\n".join(updated_lines) + "\n")
-    return True
+        for idx in range(autoload_start + 1, autoload_end):
+            stripped = lines[idx].strip()
+            if _AUTOLOAD_KEY_RE.match(stripped):
+                if stripped == _AUTOLOAD_ENTRY:
+                    return True
+                if not overwrite_manager:
+                    return False
+                updated_lines = [*lines[:idx], _AUTOLOAD_ENTRY, *lines[idx + 1 :]]
+                atomic_write_text(project_godot_path, "\n".join(updated_lines) + "\n")
+                return True
+
+        insert_at = autoload_end
+        while insert_at > autoload_start + 1 and not lines[insert_at - 1].strip():
+            insert_at -= 1
+        updated_lines = [*lines[:insert_at], _AUTOLOAD_ENTRY, *lines[insert_at:]]
+        atomic_write_text(project_godot_path, "\n".join(updated_lines) + "\n")
+        return True
 
 
 def _collect_audio_paths(req: WireGodotProjectRequest) -> list[Path]:
@@ -121,7 +142,9 @@ def wire_godot_project(req: WireGodotProjectRequest) -> WireGodotProjectResult:
     autoload_registered = False
     if req.register_autoload:
         project_godot_path = resolve_project_path(req.project_root, "project.godot")
-        autoload_registered = _ensure_project_autoload(project_godot_path)
+        autoload_registered = _ensure_project_autoload(
+            project_godot_path, overwrite_manager=req.overwrite_manager
+        )
 
     return WireGodotProjectResult(
         bus_result=bus_result,

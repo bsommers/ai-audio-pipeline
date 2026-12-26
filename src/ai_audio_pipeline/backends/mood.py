@@ -13,6 +13,7 @@ from google import genai
 from google.genai import types
 
 from ai_audio_pipeline.backends.google_genai import (
+    _maybe_close_client,
     image_mime_type,
     read_api_key,
     translate_sdk_error,
@@ -21,8 +22,12 @@ from ai_audio_pipeline.errors import (
     AudioPipelineError,
     BackendResponseError,
     BackendTimeoutError,
+    ValidationError,
     redact_secrets,
 )
+from ai_audio_pipeline.paths import MAX_IMAGE_BYTES, read_bounded_file_bytes
+
+_MAX_MOOD_CHARS = 256
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 _MOOD_PALETTES = (
@@ -84,9 +89,9 @@ class GoogleGenAIMoodExtractor:
 
     async def extract_mood(self, image_paths: list[Path], timeout_seconds: float) -> str:
         """Analyze concept art / screenshots and return a concise musical mood descriptor."""
-        api_key = read_api_key()
         if not image_paths:
             return "atmospheric ambient instrumental, balanced dynamic texture"
+        api_key = read_api_key()
 
         contents: list[Any] = [
             "Describe the musical mood, instrumentation, tempo feel, and atmosphere "
@@ -94,11 +99,11 @@ class GoogleGenAIMoodExtractor:
         ]
         for img_path in image_paths:
             try:
-                raw_bytes = img_path.read_bytes()
-            except OSError as exc:
+                raw_bytes = read_bounded_file_bytes(img_path, MAX_IMAGE_BYTES, field="image_paths")
+            except (ValidationError, OSError) as exc:
                 raise BackendResponseError(
                     redact_secrets(f"Failed to read mood image: {exc}", [api_key])
-                ) from exc
+                ) from None
             contents.append(
                 types.Part.from_bytes(data=raw_bytes, mime_type=image_mime_type(img_path))
             )
@@ -110,21 +115,25 @@ class GoogleGenAIMoodExtractor:
                 model=self._model,
                 contents=contents,
             )
-            text = (getattr(response, "text", None) or "").strip()
+            raw_text = getattr(response, "text", None) or ""
+            cleaned = " ".join("".join(ch if ord(ch) >= 0x20 else " " for ch in raw_text).split())
+            text = cleaned[:_MAX_MOOD_CHARS].strip()
             if not text:
                 raise BackendResponseError("Mood extractor returned empty text")
             return text
 
         try:
             return await asyncio.wait_for(_call(), timeout=timeout_seconds)
-        except TimeoutError as exc:
+        except TimeoutError:
             raise BackendTimeoutError(
                 redact_secrets(
                     f"Mood extraction timed out after {timeout_seconds}s",
                     [api_key],
                 )
-            ) from exc
+            ) from None
         except AudioPipelineError:
             raise
         except Exception as exc:
-            raise translate_sdk_error(exc, api_key) from exc
+            raise translate_sdk_error(exc, api_key) from None
+        finally:
+            await _maybe_close_client(client)

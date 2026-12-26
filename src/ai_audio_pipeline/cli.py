@@ -214,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--kind", choices=("bgm", "loop", "stinger"), default="bgm")
     p_gen.add_argument(
         "--model",
-        choices=("lyria-3.5", "lyria-3-clip-preview"),
+        choices=("lyria-3.5", "lyria-3-clip-preview", "lyria-4"),
         default="lyria-3.5",
     )
     p_gen.add_argument("--audio-format", choices=("wav", "mp3"), default="wav")
@@ -234,10 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_stream = subparsers.add_parser(
         "stream-realtime",
         parents=[global_opts],
-        help=(
-            "Stream a single 48 kHz stereo realtime stem WAV "
-            "(live backend disabled; use --fake)."
-        ),
+        help="Generate a single 48 kHz stereo stem WAV via Lyria 4 (v1beta) or --fake.",
     )
     _add_project_root(p_stream)
     p_stream.add_argument("--track-id", required=True)
@@ -263,8 +260,8 @@ def build_parser() -> argparse.ArgumentParser:
         "export-stems",
         parents=[global_opts],
         help=(
-            "Export frame-locked interactive stems and optionally wire Godot "
-            "(live backend disabled; use --fake)."
+            "Export frame-locked interactive stems via Lyria 4 (v1beta) "
+            "and optionally wire Godot."
         ),
     )
     _add_project_root(p_stems)
@@ -410,11 +407,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         ctx = default_context(fake=True) if use_fake else default_context()
         result = dispatch_sync(request, ctx=ctx)
     except PydanticValidationError as exc:
-        raw_errors = json.loads(redact_secrets(exc.json()))
+        raw_errors = exc.errors(include_url=False, include_input=False)
         _emit_error(
             as_json=as_json,
             code="VALIDATION_ERROR",
-            message=str(exc),
+            message=redact_secrets(str(exc)),
             details={"errors": raw_errors},
         )
         return EXIT_CODES.get("VALIDATION_ERROR", 2)
@@ -426,6 +423,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             details=exc.details,
         )
         return EXIT_CODES.get(exc.code, 1)
+    except Exception as exc:
+        _emit_error(
+            as_json=as_json,
+            code=AudioPipelineError.code,
+            message=redact_secrets(str(exc)),
+            details={},
+        )
+        return EXIT_CODES.get(AudioPipelineError.code, 1)
 
     print(result.model_dump_json() if as_json else result.model_dump_json(indent=2))
     return 0

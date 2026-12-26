@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ai-audio-pipeline — Godot 4 + Google Lyria Audio Automation</title>
+  <meta name="description" content="Automated game audio generation, frame-locked stem verification, FFmpeg loop crossfading, and non-destructive Godot 4 project wiring powered by Google Lyria.">
+  <meta property="og:title" content="ai-audio-pipeline">
+  <meta property="og:description" content="Uniform CLI, MCP server (google-lyria), and Python API for Godot 4 + Google Lyria game audio automation.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://bilgameforge.github.io/ai-audio-pipeline/">
+  <meta property="og:image" content="https://bilgameforge.github.io/ai-audio-pipeline/assets/logo.png">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="stylesheet" href="assets/css/github-markdown-dark.css">
+  <link rel="stylesheet" href="assets/css/hljs.css">
+  <link rel="stylesheet" href="assets/css/katex.min.css">
+  <style>
+    :root {
+      --bg-void: #050811;
+      --bg-panel: rgba(11, 20, 40, 0.88);
+      --bg-panel-hover: rgba(16, 30, 58, 0.94);
+      --border-glow: rgba(0, 229, 255, 0.28);
+      --border-subtle: rgba(56, 189, 248, 0.16);
+      --neon-cyan: #00e5ff;
+      --neon-blue: #38bdf8;
+      --neon-emerald: #00ff9d;
+      --neon-amber: #fbbf24;
+      --text-bright: #f0f6fc;
+      --text-muted: #94a3b8;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --bgColor-default: rgba(8, 15, 30, 0.96);
+      --fgColor-default: #e6edf3;
+      --fgColor-accent: #38bdf8;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      color: var(--text-bright);
+      background-color: var(--bg-void);
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(0, 229, 255, 0.14), transparent 55%),
+        linear-gradient(rgba(0, 229, 255, 0.065) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 229, 255, 0.065) 1px, transparent 1px),
+        linear-gradient(rgba(56, 189, 248, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 96px 96px, 96px 96px, 24px 24px, 24px 24px;
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+
+    a { color: var(--neon-blue); text-decoration: none; }
+    a:hover { color: var(--neon-cyan); text-decoration: underline; }
+
+    .container { max-width: 1180px; margin: 0 auto; padding: 0 1.25rem; }
+
+    /* Top Nav */
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: blur(12px);
+      background: rgba(5, 8, 17, 0.85);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .topbar-inner {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 1rem; padding: 0.7rem 0; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 0.6rem; color: var(--text-bright); font-weight: 700; font-family: var(--mono); }
+    .brand img { width: 28px; height: 28px; border-radius: 6px; }
+    .nav-links { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; font-size: 0.9rem; }
+    .nav-links a { color: var(--text-muted); }
+    .nav-links a:hover { color: var(--neon-cyan); text-decoration: none; }
+
+    /* Hero */
+    .hero { padding: 2.5rem 0 2rem; text-align: center; }
+    .hero-banner {
+      max-width: 100%; height: auto; border-radius: 14px;
+      border: 1px solid var(--border-glow);
+      box-shadow: 0 0 40px rgba(0, 229, 255, 0.14);
+    }
+    .hero h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); margin: 1.25rem 0 0.5rem; letter-spacing: -0.02em; }
+    .hero p.lead { max-width: 780px; margin: 0 auto 1.4rem; color: var(--text-muted); font-size: 1.05rem; }
+
+    .metrics {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 0.75rem; max-width: 760px; margin: 0 auto 1.5rem;
+    }
+    .metric {
+      background: var(--bg-panel); border: 1px solid var(--border-subtle);
+      border-radius: 10px; padding: 0.75rem;
+    }
+    .metric strong { display: block; font-size: 1.4rem; color: var(--neon-cyan); font-family: var(--mono); }
+    .metric span { font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+    .hero-actions { display: flex; justify-content: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 0.45rem;
+      padding: 0.6rem 1.15rem; border-radius: 8px; font-weight: 600; font-size: 0.92rem;
+      border: 1px solid var(--border-glow); cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+    }
+    .btn-primary { background: linear-gradient(135deg, rgba(0, 229, 255, 0.22), rgba(56, 189, 248, 0.18)); color: var(--text-bright); }
+    .btn-secondary { background: var(--bg-panel); color: var(--neon-blue); }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 0 18px rgba(0, 229, 255, 0.24); text-decoration: none; }
+
+    .install-bar {
+      display: inline-flex; align-items: center; gap: 0.75rem;
+      max-width: 100%; background: #071022; border: 1px solid var(--border-glow);
+      border-radius: 8px; padding: 0.5rem 0.65rem 0.5rem 1rem; font-family: var(--mono); font-size: 0.85rem;
+      overflow-x: auto;
+    }
+    .copy-btn {
+      background: rgba(0, 229, 255, 0.12); color: var(--neon-cyan);
+      border: 1px solid var(--border-glow); border-radius: 6px;
+      padding: 0.28rem 0.6rem; font-family: var(--mono); font-size: 0.75rem; cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(0, 229, 255, 0.24); }
+
+    /* Sections */
+    section.block { padding: 2.25rem 0; }
+    section.block h2 {
+      font-size: 1.45rem; margin: 0 0 0.35rem;
+      border-left: 3px solid var(--neon-cyan); padding-left: 0.7rem;
+    }
+    .section-sub { color: var(--text-muted); margin: 0 0 1.2rem; font-size: 0.94rem; }
+
+    /* Explorer */
+    .explorer-controls { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+    .search-input {
+      flex: 1; min-width: 220px; background: #071022; color: var(--text-bright);
+      border: 1px solid var(--border-glow); border-radius: 8px; padding: 0.55rem 0.85rem; font-size: 0.92rem;
+    }
+    .pill-row { display: flex; gap: 0.45rem; flex-wrap: wrap; }
+    .pill {
+      background: var(--bg-panel); color: var(--text-muted); border: 1px solid var(--border-subtle);
+      border-radius: 999px; padding: 0.38rem 0.85rem; font-size: 0.82rem; cursor: pointer;
+    }
+    .pill.active { background: rgba(0, 229, 255, 0.2); color: var(--neon-cyan); border-color: var(--neon-cyan); }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0.9rem; }
+    .card {
+      background: var(--bg-panel); border: 1px solid var(--border-subtle);
+      border-radius: 12px; padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .card:hover { border-color: var(--border-glow); background: var(--bg-panel-hover); }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+    .card-title { display: flex; align-items: center; gap: 0.55rem; font-weight: 700; font-size: 1rem; }
+    .card-title img { width: 26px; height: 26px; }
+    .badge {
+      font-family: var(--mono); font-size: 0.7rem; padding: 0.15rem 0.48rem;
+      border-radius: 999px; border: 1px solid var(--border-glow); color: var(--neon-cyan);
+      text-transform: uppercase;
+    }
+    .card p { margin: 0; color: var(--text-muted); font-size: 0.87rem; }
+    .cmd-meta { font-family: var(--mono); font-size: 0.76rem; color: #bae6fd; background: rgba(5, 8, 17, 0.7); padding: 0.4rem 0.55rem; border-radius: 6px; overflow-x: auto; }
+    .card-actions { display: flex; gap: 0.5rem; margin-top: auto; padding-top: 0.35rem; align-items: center; }
+    .card-actions button {
+      background: rgba(0, 229, 255, 0.14); color: var(--text-bright);
+      border: 1px solid var(--border-glow); border-radius: 6px; padding: 0.35rem 0.75rem;
+      font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    }
+    .card-actions button:hover { background: rgba(0, 229, 255, 0.28); }
+    .raw-link { font-family: var(--mono); font-size: 0.78rem; color: var(--text-muted); }
+
+    /* Examples */
+    .recipe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0.9rem; }
+    .recipe { background: #071022; border: 1px solid var(--border-subtle); border-radius: 10px; overflow: hidden; }
+    .recipe-head {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 0.5rem 0.85rem; background: rgba(11, 20, 40, 0.95); border-bottom: 1px solid var(--border-subtle);
+      font-size: 0.85rem; font-weight: 600;
+    }
+    .recipe pre { margin: 0; padding: 0.85rem; overflow-x: auto; font-family: var(--mono); font-size: 0.8rem; color: #e2e8f0; }
+
+    /* Diagram showcase */
+    .diagram-tabs { display: flex; gap: 0.45rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+    .diagram-panel {
+      background: #071022; border: 1px solid var(--border-glow); border-radius: 12px;
+      padding: 1rem; overflow-x: auto;
+    }
+    .diagram-panel pre { margin: 0; font-family: var(--mono); font-size: 0.78rem; color: #a5f3fc; line-height: 1.4; }
+    .drawio-row { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.75rem; font-size: 0.85rem; }
+
+    /* Markdown viewer */
+    #md-viewer {
+      margin: 2rem 0; background: var(--bgColor-default);
+      border: 1px solid var(--border-glow); border-radius: 12px; overflow: hidden;
+      box-shadow: 0 0 36px rgba(0, 229, 255, 0.12);
+    }
+    .md-toolbar {
+      display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;
+      padding: 0.65rem 1rem; background: rgba(11, 20, 40, 0.98);
+      border-bottom: 1px solid var(--border-glow); font-size: 0.85rem;
+    }
+    #md-title { font-family: var(--mono); font-weight: 700; color: var(--neon-cyan); margin-right: auto; }
+    .md-toolbar a, .md-toolbar button {
+      background: rgba(56, 189, 248, 0.12); color: var(--text-bright);
+      border: 1px solid var(--border-subtle); border-radius: 6px; padding: 0.25rem 0.6rem;
+      font-size: 0.78rem; cursor: pointer; text-decoration: none;
+    }
+    .md-toolbar a:hover, .md-toolbar button:hover { border-color: var(--neon-cyan); color: var(--neon-cyan); }
+    #md-toc {
+      display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem;
+      padding: 0.55rem 1rem; border-bottom: 1px solid var(--border-subtle);
+      background: rgba(7, 16, 34, 0.8); font-size: 0.8rem;
+    }
+    #md-toc a.toc-h3 { color: var(--text-muted); padding-left: 0.35rem; }
+    #md-body { padding: 1.5rem; background: transparent; }
+    .markdown-body li:has(> input[type=checkbox]) { list-style: none; }
+    .markdown-body pre { position: relative; }
+    .md-copy-code {
+      position: absolute; top: 0.5rem; right: 0.5rem;
+      background: rgba(0, 229, 255, 0.14); color: var(--neon-cyan);
+      border: 1px solid var(--border-glow); border-radius: 5px;
+      padding: 0.18rem 0.5rem; font-size: 0.72rem; cursor: pointer;
+    }
+    .markdown-body pre.mermaid { background: transparent; text-align: center; }
+    .md-error { color: #f87171; }
+    .table-front-matter, .front-matter { margin-bottom: 1rem; font-size: 0.85rem; }
+
+    footer {
+      margin-top: 3rem; padding: 1.5rem 0 2.5rem;
+      border-top: 1px solid var(--border-subtle); color: var(--text-muted);
+      font-size: 0.85rem; text-align: center;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+    }
+    @media (max-width: 640px) {
+      .hero { padding-top: 1.25rem; }
+      #md-body { padding: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <img src="assets/icon.svg" alt="ai-audio-pipeline icon">
+        <span>ai-audio-pipeline</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#explorer">Commands</a>
+        <a href="#diagrams">Diagrams</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#docs-hub">Docs Hub</a>
+        <a href="https://github.com/bilGameForge/ai-audio-pipeline" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <img class="hero-banner" src="assets/logo.svg" alt="ai-audio-pipeline hero banner" width="1200" height="360">
+      <h1>Game Audio Automation for Godot 4 + Google Lyria</h1>
+      <p class="lead">
+        Generate WAV master tracks, 30s MP3 loops, and frame-locked 48 kHz interactive stem sets with FFmpeg loop crossfading and non-destructive Godot 4 wiring — exposed uniformly via Python API, CLI (<code>ai-audio</code>), and MCP stdio server (<code>google-lyria</code>).
+      </p>
+      <div class="metrics">
+        <div class="metric"><strong>v0.1.0</strong><span>Release</span></div>
+        <div class="metric"><strong>9</strong><span>Commands</span></div>
+        <div class="metric"><strong>3</strong><span>Uniform Surfaces</span></div>
+        <div class="metric"><strong>8</strong><span>Test Tiers</span></div>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#docs-hub">Browse Docs Hub</a>
+        <a class="btn btn-secondary" href="?doc=running.md">CLI &amp; MCP Reference</a>
+        <a class="btn btn-secondary" href="https://github.com/bilGameForge/ai-audio-pipeline" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+      </div>
+      <div class="install-bar">
+        <code id="install-cmd">uv pip install -e ".[dev]" &amp;&amp; ai-audio --help</code>
+        <button class="copy-btn" type="button" data-copy-target="install-cmd">Copy</button>
+      </div>
+    </section>
+
+    <!-- Full-Fidelity In-Page Markdown Viewer -->
+    <section id="md-viewer" hidden data-repo="bilGameForge/ai-audio-pipeline" data-branch="main" data-docs-root="docs/">
+      <header class="md-toolbar">
+        <span id="md-title"></span>
+        <a id="md-raw" target="_blank" rel="noopener noreferrer">View raw</a>
+        <a id="md-download" download>Download .md</a>
+        <a id="md-github" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+        <button id="md-copy" type="button">Copy Markdown</button>
+      </header>
+      <nav id="md-toc" aria-label="On this page"></nav>
+      <article id="md-body" class="markdown-body"></article>
+    </section>
+
+    <!-- Interactive Command Explorer -->
+    <section id="explorer" class="block">
+      <h2>Command &amp; Surface Explorer</h2>
+      <p class="section-sub">All 9 commands share one Pydantic-validated core dispatcher across CLI, MCP (<code>google-lyria</code>), and Python API.</p>
+      <div class="explorer-controls">
+        <input id="cmd-search" class="search-input" type="search" placeholder="Search commands, CLI flags, MCP tools..." aria-label="Search commands">
+        <div class="pill-row" role="tablist" aria-label="Command categories">
+          <button class="pill active" type="button" data-filter="all">All (9)</button>
+          <button class="pill" type="button" data-filter="generation">Generation</button>
+          <button class="pill" type="button" data-filter="audio">Stems &amp; FX</button>
+          <button class="pill" type="button" data-filter="godot">Godot 4</button>
+        </div>
+      </div>
+      <div id="cmd-grid" class="grid"></div>
+    </section>
+
+    <!-- Visual Architecture & Diagrams -->
+    <section id="diagrams" class="block">
+      <h2>Visual Architecture &amp; Diagrams</h2>
+      <p class="section-sub">Explore the subsystem architecture, execution flow, stem pipeline state machine, and draw.io source diagrams.</p>
+      <div class="diagram-tabs">
+        <button class="pill active" type="button" data-diag="ascii">ASCII Overview</button>
+        <button class="pill" type="button" data-diag="arch">architecture.mmd</button>
+        <button class="pill" type="button" data-diag="flow">execution_flow.mmd</button>
+        <button class="pill" type="button" data-diag="state">stem_pipeline_state.mmd</button>
+      </div>
+      <div class="diagram-panel">
+        <pre id="diag-view">Loading diagram...</pre>
+      </div>
+      <div class="drawio-row">
+        <button class="copy-btn" type="button" data-md="diagrams/README.md">Open Diagrams Index</button>
+        <a href="diagrams/architecture.drawio" download>architecture.drawio</a>
+        <a href="diagrams/execution_flow.drawio" download>execution_flow.drawio</a>
+        <a href="diagrams/storage_and_trust.drawio" download>storage_and_trust.drawio</a>
+      </div>
+    </section>
+
+    <!-- Runnable Examples & Quickstart -->
+    <section id="quickstart" class="block">
+      <h2>Runnable Quickstart Recipes</h2>
+      <p class="section-sub">Copy-pasteable commands for offline verification (<code>--fake</code>) and live Google Lyria generation.</p>
+      <div class="recipe-grid">
+        <div class="recipe">
+          <div class="recipe-head"><span>1. Generate Master BGM WAV</span><button class="copy-btn" type="button" data-copy-target="r1">Copy</button></div>
+          <pre id="r1">ai-audio generate-music \
+  --project-root ./my_godot_game \
+  --name boss_arena --kind bgm \
+  --model lyria-3.5 --format wav \
+  --prompt "tense orchestral synth boss battle"</pre>
+        </div>
+        <div class="recipe">
+          <div class="recipe-head"><span>2. Export 3-Stem Adaptive Set (Lyria 4 or --fake)</span><button class="copy-btn" type="button" data-copy-target="r2">Copy</button></div>
+          <pre id="r2">ai-audio export-stems --fake \
+  --project-root ./my_godot_game \
+  --track-id cyber_chase --bpm 125 \
+  --duration 30 --crossfade-ms 250 \
+  --prompt "cyberpunk industrial chase"</pre>
+        </div>
+        <div class="recipe">
+          <div class="recipe-head"><span>3. Wire Godot 4 Project &amp; Autoload</span><button class="copy-btn" type="button" data-copy-target="r3">Copy</button></div>
+          <pre id="r3">ai-audio godot wire \
+  --project-root ./my_godot_game \
+  --track-id cyber_chase --register-autoload</pre>
+        </div>
+        <div class="recipe">
+          <div class="recipe-head"><span>4. Run Local 8-Tier Verification Gate</span><button class="copy-btn" type="button" data-copy-target="r4">Copy</button></div>
+          <pre id="r4">scripts/verify.sh
+.venv/bin/pytest -q -rs --cov=ai_audio_pipeline --cov-branch --cov-fail-under=90 tests/</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Documentation Hub -->
+    <section id="docs-hub" class="block">
+      <h2>Documentation Hub</h2>
+      <p class="section-sub">Click any card to render full-fidelity GitHub-flavored Markdown in-page (GFM, Mermaid, KaTeX, alerts, TOC), or grab the raw <code>.md</code> file directly.</p>
+      <div class="grid">
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-core.svg" alt="">Docs Overview</span><span class="badge">hub</span></div>
+          <p>Central index of user guides, system architecture, developer references, diagrams, and specs.</p>
+          <div class="card-actions"><button type="button" data-md="README.md">Read</button><a class="raw-link" href="README.md" download>raw</a></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-surfaces.svg" alt="">Running &amp; Reference</span><span class="badge">cli/mcp</span></div>
+          <p>Prerequisites, credentials resolution, all 9 CLI commands, MCP stdio tools, and exit codes 0–10.</p>
+          <div class="card-actions"><button type="button" data-md="running.md">Read</button><a class="raw-link" href="running.md" download>raw</a></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-audio.svg" alt="">How-To Recipes</span><span class="badge">guide</span></div>
+          <p>7 copy-paste recipes for BGM, loops, stingers, FFmpeg crossfades, multi-stem sets, and troubleshooting.</p>
+          <div class="card-actions"><button type="button" data-md="how-to.md">Read</button><a class="raw-link" href="how-to.md" download>raw</a></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-core.svg" alt="">Purpose &amp; Goals</span><span class="badge">design</span></div>
+          <p>Problem statement, non-negotiable invariants, routing policy, and explicit non-goals.</p>
+          <div class="card-actions"><button type="button" data-md="purpose.md">Read</button><a class="raw-link" href="purpose.md" download>raw</a></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-backends.svg" alt="">Architecture</span><span class="badge">system</span></div>
+          <p>Unified dispatcher, backend protocols, pipeline staging, FFmpeg safety, and trust boundaries.</p>
+          <div class="card-actions"><button type="button" data-md="architecture.md">Read</button><a class="raw-link" href="architecture.md" download>raw</a></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-godot.svg" alt="">Godot 4 Integration</span><span class="badge">godot</span></div>
+          <p>Non-destructive .import patching, Music bus layout, AudioManager.gd, and autoload registration.</p>
+          <div class="card-actions"><button type="button" data-md="godot-integration.md">Read</button><a class="raw-link" href="godot-integration.md" download>raw</a></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-verify.svg" alt="">Developer Guide</span><span class="badge">dev</span></div>
+          <p>Package layout, extension recipes, 8-tier verify.sh gate, coverage, and SDK gotchas.</p>
+          <div class="card-actions"><button type="button" data-md="developer.md">Read</button><a class="raw-link" href="developer.md" download>raw</a></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-verify.svg" alt="">Audit Review</span><span class="badge">audit</span></div>
+          <p>3-lens security, correctness, and docs audit report with remediated findings.</p>
+          <div class="card-actions"><button type="button" data-md="reviews/2026-12-19/REVIEW.md">Read</button><a class="raw-link" href="reviews/2026-12-19/REVIEW.md" download>raw</a></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-core.svg" alt="">Diagrams Index</span><span class="badge">visual</span></div>
+          <p>ASCII, Mermaid (.mmd), and draw.io (.drawio) diagrams covering architecture and trust boundaries.</p>
+          <div class="card-actions"><button type="button" data-md="diagrams/README.md">Read</button><a class="raw-link" href="diagrams/README.md" download>raw</a></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-verify.svg" alt="">Checkpoint</span><span class="badge">status</span></div>
+          <p>Latest verified release status, gate outputs, API gotchas, and next steps.</p>
+          <div class="card-actions"><button type="button" data-md="CHECKPOINT.md">Read</button><a class="raw-link" href="CHECKPOINT.md" download>raw</a></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="card-title"><img src="assets/icons/icon-backends.svg" alt="">Build Plan</span><span class="badge">plan</span></div>
+          <p>Contract-first architecture plan and pre-build 15-case exhaustive test matrix.</p>
+          <div class="card-actions"><button type="button" data-md="plans/01-ai-audio-pipeline-plan.md">Read</button><a class="raw-link" href="plans/01-ai-audio-pipeline-plan.md" download>raw</a></div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>ai-audio-pipeline · MIT License · <a href="https://github.com/bilGameForge/ai-audio-pipeline" target="_blank" rel="noopener noreferrer">github.com/bilGameForge/ai-audio-pipeline</a></span>
+    </div>
+  </footer>
+
+  <script type="module" src="assets/js/md-viewer.js"></script>
+  <script>
+    const COMMANDS = [
+      { id: "generate_music", cli: "ai-audio generate-music", req: "GenerateMusicRequest", cat: "generation", desc: "Generate BGM WAV, stinger WAV, or MP3 loop via lyria-4 (v1beta), lyria-3.5, or lyria-3-clip-preview." },
+      { id: "stream_realtime_music", cli: "ai-audio stream-realtime", req: "StreamRealtimeRequest", cat: "generation", desc: "Generate a single 48 kHz stereo isolated stem WAV via lyria-4 (v1beta) or --fake." },
+      { id: "export_stem_set", cli: "ai-audio export-stems", req: "ExportStemSetRequest", cat: "audio", desc: "Atomic multi-pass stem export (lyria-4 v1beta or --fake) with crossfade, sync check, and Godot wiring." },
+      { id: "verify_stem_sync", cli: "ai-audio verify-sync", req: "VerifyStemSyncRequest", cat: "audio", desc: "Verify 16-bit stereo format, sample rate, and exact frame alignment across stems." },
+      { id: "crossfade_loop", cli: "ai-audio crossfade-loop", req: "CrossfadeLoopRequest", cat: "audio", desc: "Equal-power FFmpeg loop-boundary crossfade preserving exact target frame count." },
+      { id: "configure_godot_import", cli: "ai-audio godot import-config", req: "GodotImportRequest", cat: "godot", desc: "Create or non-destructively patch Godot 4 .import sidecars while preserving uid:// values." },
+      { id: "ensure_music_bus", cli: "ai-audio godot ensure-bus", req: "EnsureMusicBusRequest", cat: "godot", desc: "Idempotently ensure the Music bus exists in default_bus_layout.tres without clobbering." },
+      { id: "wire_godot_project", cli: "ai-audio godot wire", req: "WireGodotProjectRequest", cat: "godot", desc: "Configure Music bus, AudioManager.gd (AudioStreamSynchronized), .import files, and autoload." },
+      { id: "export_agent_rules", cli: "ai-audio godot export-rules", req: "ExportAgentRulesRequest", cat: "godot", desc: "Emit drop-in AGENTS.md, CLAUDE.md, or .cursorrules workflow rules into a Godot project." }
+    ];
+
+    const cmdGrid = document.getElementById("cmd-grid");
+    const cmdSearch = document.getElementById("cmd-search");
+    let activeCat = "all";
+
+    function renderCommands() {
+      const q = (cmdSearch.value || "").trim().toLowerCase();
+      const filtered = COMMANDS.filter((c) => {
+        const matchCat = activeCat === "all" || c.cat === activeCat;
+        const matchQ = !q || `${c.id} ${c.cli} ${c.req} ${c.desc}`.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+      cmdGrid.innerHTML = filtered.map((c) => `
+        <article class="card">
+          <div class="card-head">
+            <span class="card-title"><code>${c.id}</code></span>
+            <span class="badge">${c.cat}</span>
+          </div>
+          <p>${c.desc}</p>
+          <div class="cmd-meta">${c.cli}<br>MCP: ${c.id} · API: ${c.req}</div>
+        </article>
+      `).join("") || `<p class="section-sub">No commands match "${q}".</p>`;
+    }
+
+    cmdSearch.addEventListener("input", renderCommands);
+    document.querySelectorAll("[data-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-filter]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeCat = btn.dataset.filter;
+        renderCommands();
+      });
+    });
+    renderCommands();
+
+    // Diagrams switcher
+    const DIAG_FILES = {
+      ascii: "diagrams/ascii_architecture.txt",
+      arch: "diagrams/architecture.mmd",
+      flow: "diagrams/execution_flow.mmd",
+      state: "diagrams/stem_pipeline_state.mmd"
+    };
+    const diagView = document.getElementById("diag-view");
+    async function loadDiag(key) {
+      const file = DIAG_FILES[key];
+      if (!file) return;
+      try {
+        const res = await fetch(file);
+        diagView.textContent = res.ok ? await res.text() : `Failed to load ${file}`;
+      } catch (err) {
+        diagView.textContent = `Could not load ${file}: ${err}`;
+      }
+    }
+    document.querySelectorAll("[data-diag]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-diag]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        loadDiag(btn.dataset.diag);
+      });
+    });
+    loadDiag("ascii");
+
+    // Copy buttons
+    document.querySelectorAll("[data-copy-target]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const target = document.getElementById(btn.dataset.copyTarget);
+        if (!target) return;
+        await navigator.clipboard.writeText(target.textContent || "");
+        const prev = btn.textContent;
+        btn.textContent = "Copied";
+        setTimeout(() => (btn.textContent = prev), 1200);
+      });
+    });
+  </script>
+</body>
+</html>

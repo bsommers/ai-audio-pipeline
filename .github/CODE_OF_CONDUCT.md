@@ -14,3 +14,7 @@ Report a security problem to the repository owner in private. Do not open a publ
 ## Maintainer response
 
 The maintainer may edit, hide, or remove comments, and may block further participation, when this standard is broken.
+
+## Conduct reports
+
+Contact a maintainer through an established private channel. If the concern involves that person, contact another trusted maintainer or use GitHub's abuse reporting tools. Share only the information needed to review the incident.

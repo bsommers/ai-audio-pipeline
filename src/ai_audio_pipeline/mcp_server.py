@@ -65,6 +65,14 @@ async def _execute_tool(
                 },
             }
         }
+    except Exception as exc:
+        return {
+            "error": {
+                "code": AudioPipelineError.code,
+                "message": redact_secrets(str(exc)),
+                "details": {},
+            }
+        }
 
 
 def create_mcp_server(ctx: PipelineContext | None = None) -> MCPServer:
@@ -77,7 +85,7 @@ def create_mcp_server(ctx: PipelineContext | None = None) -> MCPServer:
         prompt: str,
         name: str,
         kind: Literal["bgm", "loop", "stinger"] = "bgm",
-        model: Literal["lyria-3.5", "lyria-3-clip-preview"] = "lyria-3.5",
+        model: Literal["lyria-3.5", "lyria-3-clip-preview", "lyria-4"] = "lyria-3.5",
         audio_format: Literal["wav", "mp3"] = "wav",
         duration_seconds: float = 30.0,
         image_paths: list[str] | None = None,
@@ -85,7 +93,7 @@ def create_mcp_server(ctx: PipelineContext | None = None) -> MCPServer:
         configure_godot_import: bool = True,
         overwrite: bool = False,
     ) -> dict[str, Any]:
-        """Generate a BGM, loop, or stinger audio track via Lyria 3.5 or 3-clip-preview."""
+        """Generate a BGM, loop, or stinger track via Lyria 3.5, 3-clip-preview, or Lyria 4."""
         return await _execute_tool(
             ctx,
             lambda: GenerateMusicRequest(
@@ -118,7 +126,7 @@ def create_mcp_server(ctx: PipelineContext | None = None) -> MCPServer:
         configure_godot_import: bool = True,
         overwrite: bool = False,
     ) -> dict[str, Any]:
-        """Stream a single 48 kHz stereo stem WAV (live backend disabled; use --fake)."""
+        """Generate a single 48 kHz stereo stem WAV via Lyria 4 (v1beta) or --fake."""
         return await _execute_tool(
             ctx,
             lambda: StreamRealtimeRequest(
@@ -152,7 +160,7 @@ def create_mcp_server(ctx: PipelineContext | None = None) -> MCPServer:
         wire_godot: bool = True,
         overwrite: bool = False,
     ) -> dict[str, Any]:
-        """Export frame-locked stems and wire Godot 4 (live backend disabled; use --fake)."""
+        """Export frame-locked stems via Lyria 4 (v1beta) and wire Godot 4."""
         return await _execute_tool(
             ctx,
             lambda: ExportStemSetRequest(
