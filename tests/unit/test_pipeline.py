@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -443,24 +444,33 @@ def test_mp3_detection_and_empty_payload() -> None:
 
 
 @pytest.mark.usefixtures("require_ffmpeg")
-async def test_generate_music_decodes_mp3_payload_to_wav(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("model", "payload_format", "expected_rate"),
+    [("lyria-3.5", "mp3", 44100), ("lyria-4", "mp3", 48000), ("lyria-4", "wav", 48000)],
+)
+async def test_generate_music_decodes_backend_audio_to_wav(
+    tmp_path: Path,
+    model: Literal["lyria-3.5", "lyria-4"],
+    payload_format: str,
+    expected_rate: int,
+) -> None:
     from ai_audio_pipeline.audio_fx import is_mp3_bytes
     from ai_audio_pipeline.wav_utils import pcm_to_wav_bytes
 
-    src_wav = tmp_path / "src.wav"
-    src_mp3 = tmp_path / "src.mp3"
-    pcm = b"\x00\x00\x00\x00" * 44100
-    src_wav.write_bytes(pcm_to_wav_bytes(pcm, sample_rate=44100, channels=2, sample_width=2))
-    runner = SubprocessFFmpegRunner()
-    rc, _out, err = runner.run(
-        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src_wav), str(src_mp3)],
-        timeout_seconds=15.0,
-    )
-    assert rc == 0, err
-    mp3_bytes = src_mp3.read_bytes()
-    assert is_mp3_bytes(mp3_bytes) is True
+    payload = pcm_to_wav_bytes(b"\x00\x00" * 44100, sample_rate=44100, channels=1, sample_width=2)
+    if payload_format == "mp3":
+        src_wav = tmp_path / "src.wav"
+        src_mp3 = tmp_path / "src.mp3"
+        src_wav.write_bytes(payload)
+        rc, _out, err = SubprocessFFmpegRunner().run(
+            ["ffmpeg", "-loglevel", "error", "-y", "-i", str(src_wav), str(src_mp3)],
+            timeout_seconds=15.0,
+        )
+        assert rc == 0, err
+        payload = src_mp3.read_bytes()
+        assert is_mp3_bytes(payload)
 
-    class Mp3ReturningBackend(FakeLyriaBackend):
+    class AudioReturningBackend(FakeLyriaBackend):
         async def generate_music_bytes(
             self,
             *,
@@ -472,10 +482,10 @@ async def test_generate_music_decodes_mp3_payload_to_wav(tmp_path: Path) -> None
             timeout_seconds: float,
         ) -> bytes:
             _ = (model, prompt, audio_format, duration_seconds, image_paths, timeout_seconds)
-            return mp3_bytes
+            return payload
 
     ctx = PipelineContext(
-        backend=Mp3ReturningBackend(),
+        backend=AudioReturningBackend(),
         mood_extractor=FakeMoodExtractor(),
         live_player=NullLiveAudioPlayer(),
         ffmpeg_runner=SubprocessFFmpegRunner(),
@@ -487,18 +497,18 @@ async def test_generate_music_decodes_mp3_payload_to_wav(tmp_path: Path) -> None
         GenerateMusicRequest(
             project_root=project_root,
             prompt="ambient",
-            name="mp3_to_wav",
+            name="decoded",
             kind="bgm",
-            model="lyria-3.5",
+            model=model,
             audio_format="wav",
             duration_seconds=1.0,
         ),
         ctx=ctx,
     )
     assert res.output_path.is_file()
-    assert res.sample_rate == 44100
-    assert res.frame_count is not None and res.frame_count > 0
+    assert res.sample_rate == expected_rate
+    assert res.frame_count == expected_rate
     meta = inspect_wav(res.output_path)
-    assert meta.sample_rate == 44100
+    assert meta.sample_rate == expected_rate
     assert meta.channels == 2
     assert meta.sample_width == 2

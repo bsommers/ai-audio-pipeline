@@ -149,7 +149,7 @@ def test_decode_mp3_to_wav_error_branches(monkeypatch: pytest.MonkeyPatch) -> No
         decode_mp3_to_wav_bytes(b"ID3\x03\x00\x00", runner=_HugeOutRunner())
 
 
-def test_decode_audio_to_pcm_bytes_fast_path_ffmpeg_and_errors(tmp_path: Path) -> None:
+def test_decode_audio_to_pcm_bytes_fast_path_and_validation() -> None:
     wav_48k = _wav_bytes(480, sample_rate=48000, channels=2)
     pcm = decode_audio_to_pcm_bytes(wav_48k, mime_type="audio/wav", sample_rate=48000, channels=2)
     assert len(pcm) == 480 * 4
@@ -161,6 +161,9 @@ def test_decode_audio_to_pcm_bytes_fast_path_ffmpeg_and_errors(tmp_path: Path) -
     with pytest.raises(BackendResponseError, match="Unsupported audio payload"):
         decode_audio_to_pcm_bytes(b"UNKNOWN_MAGIC", mime_type="application/octet-stream")
 
+
+@pytest.mark.usefixtures("require_ffmpeg")
+def test_decode_audio_to_pcm_bytes_real_ffmpeg(tmp_path: Path) -> None:
     # Resample 44.1 kHz WAV -> 48 kHz stereo PCM via real ffmpeg
     wav_44k = _wav_bytes(4410, sample_rate=44100, channels=2)
     resampled = decode_audio_to_pcm_bytes(
@@ -193,6 +196,10 @@ def test_decode_audio_to_pcm_bytes_fast_path_ffmpeg_and_errors(tmp_path: Path) -
     assert rc == 0, err
     mp3_pcm = decode_audio_to_pcm_bytes(src_mp3.read_bytes(), mime_type="audio/mp3")
     assert len(mp3_pcm) > 0 and len(mp3_pcm) % 4 == 0
+
+
+def test_decode_audio_to_pcm_bytes_runner_errors() -> None:
+    wav_44k = _wav_bytes(4410, sample_rate=44100, channels=2)
 
     class _RaiseRunner:
         def run(self, argv: list[str], timeout_seconds: float) -> tuple[int, str, str]:
