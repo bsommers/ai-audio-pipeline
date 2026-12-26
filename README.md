@@ -173,8 +173,8 @@ Start at the [Documentation Hub](docs/README.md):
 <!-- game-factory-handbook:start -->
 ## Game toolchain
 
-Use the [handbook bootstrap](https://github.com/bilGameForge/game-factory-handbook/tree/docs/game-bootstrap/bootstrap) to find related tools.
-With Node 20+ and the handbook’s `docs/game-bootstrap` branch, run this from the parent of both checkouts.
+Use the [handbook bootstrap](https://github.com/bilGameForge/game-factory-handbook/tree/main/bootstrap) to find related tools.
+With Node 20+ installed, run this command from the parent of both checkouts.
 
 `node game-factory-handbook/scripts/bootstrap.mjs status --repo ai-audio-pipeline`.
 Run the commands below inside `ai-audio-pipeline`. Preserve local project instructions.
